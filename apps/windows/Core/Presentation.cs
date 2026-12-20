@@ -1,0 +1,103 @@
+namespace Automaatkorrektor.Core;
+
+public enum Tone
+{
+    Progress,
+    Success,
+    Caution,
+    Failure,
+}
+
+public sealed record Presentation(string Title, string Detail, Tone Tone)
+{
+    public static Presentation For(CheckState state) =>
+        state switch
+        {
+            CheckState.Checking => new("Kontrollin keelt", "Valitud teksti keel tuvastatakse…", Tone.Progress),
+            CheckState.Verdict { Value: LanguageVerdict.Estonian } => new(
+                "Eesti keel",
+                "Valitud tekst on eesti keeles.",
+                Tone.Success
+            ),
+            CheckState.Verdict { Value: LanguageVerdict.NotEstonian } => new(
+                "Muu keel",
+                "Valitud tekst ei ole eesti keeles.",
+                Tone.Caution
+            ),
+            CheckState.Verdict => new(
+                "Ebakindel",
+                "Keele tuvastamiseks ei ole piisavalt kindlust.",
+                Tone.Caution
+            ),
+            CheckState.Blocked { Problem: var problem } => ForProblem(problem),
+            CheckState.ConsentRequired { Origin: var origin } => new(
+                "Kaugteenus vajab luba",
+                $"Valitud teksti saatmiseks teenusele {origin.Display} on vaja sinu nõusolekut.",
+                Tone.Caution
+            ),
+            CheckState.Failed { Failure: var failure } => ForFailure(failure),
+            _ => new("Programm on tööks valmis", "Vali Notepadis või Firefoxis tekst ja käivita kontroll.", Tone.Success),
+        };
+
+    private static Presentation ForProblem(SelectionProblem problem) =>
+        problem switch
+        {
+            SelectionProblem.NoSelection => new("Teksti pole valitud", "Vali kontrollimiseks tekst.", Tone.Caution),
+            SelectionProblem.ReselectionNeeded => new(
+                "Vali tekst uuesti",
+                "Firefox on nüüd valmis. Vali tekst uuesti ja käivita kontroll.",
+                Tone.Caution
+            ),
+            SelectionProblem.TooLong => new(
+                "Valik on liiga pikk",
+                "Korraga saab kontrollida kuni 10 000 märki.",
+                Tone.Caution
+            ),
+            SelectionProblem.ElevatedApplication => new(
+                "Teksti ei saa lugeda",
+                "Rakendus töötab administraatorina. Ava see tavaliste õigustega.",
+                Tone.Caution
+            ),
+            SelectionProblem.FocusChanged => new(
+                "Aken vahetus",
+                "Aktiivne tekstiväli muutus kontrolli ajal. Proovi uuesti.",
+                Tone.Caution
+            ),
+            SelectionProblem.Unavailable => new(
+                "Teksti ei saanud lugeda",
+                "Rakendus ei vastanud. Proovi uuesti.",
+                Tone.Failure
+            ),
+            _ => new(
+                "Tekstivälja ei toetata",
+                "Praegu saab kontrollida muudetavat teksti Notepadis ja Firefoxis.",
+                Tone.Caution
+            ),
+        };
+
+    private static Presentation ForFailure(DetectionFailure failure) =>
+        failure switch
+        {
+            DetectionFailure.Unavailable => new(
+                "Keeleteenus ei vasta",
+                "Kontrolli, kas keeleteenus töötab, ja proovi uuesti.",
+                Tone.Failure
+            ),
+            DetectionFailure.Timeout => new(
+                "Keeleteenus ei vasta",
+                "Teenus ei vastanud õigeks ajaks. Proovi uuesti.",
+                Tone.Failure
+            ),
+            DetectionFailure.InsecureConnection => new(
+                "Ühendus pole turvaline",
+                "Keeleteenuse sertifikaati ei saanud kinnitada. Teksti ei saadetud.",
+                Tone.Failure
+            ),
+            DetectionFailure.RateLimited => new(
+                "Liiga palju päringuid",
+                "Oota veidi ja proovi uuesti.",
+                Tone.Caution
+            ),
+            _ => new("Kontroll ebaõnnestus", "Keeletuvastuse teenusega tekkis probleem.", Tone.Failure),
+        };
+}

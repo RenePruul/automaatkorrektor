@@ -1,0 +1,65 @@
+<Window x:Class="Automaatkorrektor.App.FlyoutWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Automaatkorrektor" Width="352" SizeToContent="Height"
+        WindowStyle="None" ResizeMode="NoResize" ShowInTaskbar="False" ShowActivated="False" Topmost="True"
+        Background="{StaticResource Surface}" Foreground="{StaticResource Text}"
+        FontFamily="Segoe UI" FontSize="13" UseLayoutRounding="True">
+  <Border BorderBrush="{StaticResource Line}" BorderThickness="1">
+    <StackPanel>
+      <Grid Margin="15,14,8,14">
+        <Grid.ColumnDefinitions>
+          <ColumnDefinition Width="Auto" />
+          <ColumnDefinition />
+          <ColumnDefinition Width="Auto" />
+        </Grid.ColumnDefinitions>
+        <TextBlock x:Name="StatusIcon" FontFamily="{StaticResource Icons}" FontSize="20" Margin="0,3,13,0" />
+        <StackPanel Grid.Column="1">
+          <TextBlock x:Name="StatusTitle" AutomationProperties.AutomationId="StatusTitle"
+                     AutomationProperties.LiveSetting="Assertive" FontSize="14" FontWeight="SemiBold" TextWrapping="Wrap" />
+          <TextBlock x:Name="StatusDetail" AutomationProperties.AutomationId="StatusDetail"
+                     Style="{StaticResource Caption}" Margin="0,3,0,0" />
+        </StackPanel>
+        <Button Grid.Column="2" Style="{StaticResource BaseButton}" BorderThickness="0" Padding="7" Focusable="False"
+                VerticalAlignment="Top" AutomationProperties.Name="Sulge" Click="OnClose">
+          <TextBlock FontFamily="{StaticResource Icons}" FontSize="10" Text="&#xE711;" />
+        </Button>
+      </Grid>
+
+      <StackPanel x:Name="ConsentPanel" Margin="15,0,15,14" Visibility="Collapsed">
+        <TextBlock Style="{StaticResource Caption}"
+                   Text="Luba salvestatakse. Teksti ei saadeta enne järgmist eraldi kontrolli." />
+        <TextBlock Style="{StaticResource Caption}" Margin="0,6,0,10"
+                   Text="Kasuta ainult usaldusväärset teenust. Ära saada paroole, saladusi ega tundlikke isikuandmeid." />
+        <StackPanel Orientation="Horizontal">
+          <Button Style="{StaticResource PrimaryButton}" AutomationProperties.AutomationId="Grant"
+                  Focusable="False" Content="Luba" Click="OnGrantConsent" />
+          <Button Style="{StaticResource BaseButton}" Focusable="False" Margin="8,0,0,0" Content="Loobu" Click="OnClose" />
+        </StackPanel>
+      </StackPanel>
+
+      <Button x:Name="CheckButton" Style="{StaticResource MenuRow}" Click="OnCheck"
+              AutomationProperties.AutomationId="Check" AutomationProperties.Name="Kontrolli valitud teksti">
+        <DockPanel>
+          <TextBlock FontFamily="{StaticResource Icons}" Width="26" VerticalAlignment="Center" Text="&#xE768;" />
+          <TextBlock x:Name="ShortcutLabel" DockPanel.Dock="Right" Style="{StaticResource Caption}" VerticalAlignment="Center" />
+          <TextBlock Text="Kontrolli valitud teksti" />
+        </DockPanel>
+      </Button>
+      <Button Style="{StaticResource MenuRow}" Click="OnSettings"
+              AutomationProperties.AutomationId="Settings" AutomationProperties.Name="Seaded">
+        <DockPanel>
+          <TextBlock FontFamily="{StaticResource Icons}" Width="26" VerticalAlignment="Center" Text="&#xE713;" />
+          <TextBlock Text="Seaded" />
+        </DockPanel>
+      </Button>
+      <Button Style="{StaticResource MenuRow}" Click="OnQuit"
+              AutomationProperties.AutomationId="Quit" AutomationProperties.Name="Välju">
+        <DockPanel>
+          <TextBlock FontFamily="{StaticResource Icons}" Width="26" VerticalAlignment="Center" Text="&#xE7E8;" />
+          <TextBlock Text="Välju" />
+        </DockPanel>
+      </Button>
+    </StackPanel>
+  </Border>
+</Window>
