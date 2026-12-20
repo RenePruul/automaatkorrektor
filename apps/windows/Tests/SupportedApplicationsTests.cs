@@ -18,7 +18,7 @@ public class SupportedApplicationsTests
     public void Windows_notepad_is_supported(string path)
     {
         Assert.True(Applications.IsSupported(path));
-        Assert.False(Applications.IsFirefox(path));
+        Assert.False(Applications.IsBrowser(path));
     }
 
     [Theory]
@@ -30,6 +30,18 @@ public class SupportedApplicationsTests
     {
         Assert.True(Applications.IsSupported(path));
         Assert.True(Applications.IsFirefox(path));
+        Assert.True(Applications.IsBrowser(path));
+    }
+
+    [Theory]
+    [InlineData(@"C:\Program Files\Google\Chrome\Application\chrome.exe")]
+    [InlineData(@"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe")]
+    [InlineData(@"C:\Users\x\AppData\Local\Google\Chrome\Application\chrome.exe")]
+    public void Chrome_is_supported(string path)
+    {
+        Assert.True(Applications.IsSupported(path));
+        Assert.True(Applications.IsBrowser(path));
+        Assert.False(Applications.IsFirefox(path));
     }
 
     [Theory]
@@ -41,6 +53,8 @@ public class SupportedApplicationsTests
     [InlineData(@"C:\Program Files\Mozilla Firefox\updater.exe")]
     [InlineData(@"C:\Program Files\WindowsApps\Microsoft.WindowsNotepad_1\..\Evil\Notepad.exe")]
     [InlineData(@"C:\Program Files\Notepad++\notepad++.exe")]
-    [InlineData(@"C:\Program Files\Google\Chrome\Application\chrome.exe")]
+    [InlineData(@"C:\Users\x\Downloads\chrome.exe")]
+    [InlineData(@"C:\Program Files\Google\Chrome\Application\chrome_proxy.exe")]
+    [InlineData(@"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe")]
     public void Other_programs_are_not_supported(string? path) => Assert.False(Applications.IsSupported(path));
 }

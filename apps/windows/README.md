@@ -1,6 +1,6 @@
 # Automaatkorrektor Windowsile
 
-Arendusversioon. Kontrollib Notepadis või Firefoxis valitud teksti keelt.
+Arendusversioon. Kontrollib Notepadis, Firefoxis või Chrome'is valitud teksti keelt.
 
 ## Kasutamine
 
@@ -11,7 +11,7 @@ ja eraldi töötav [Eesti keele tuvastaja](https://github.com/RenePruul/eesti-ke
 dotnet run --project apps/windows/App
 ```
 
-1. Vali tekst Notepadis või mõnel Firefoxi tekstiväljal, näiteks Gmaili kirjas.
+1. Vali tekst Notepadis või mõnel Firefoxi või Chrome'i tekstiväljal, näiteks Gmaili kirjas.
 2. Vajuta **Ctrl + Shift + F9** või klõpsa kella kõrval Automaatkorrektori ikoonil.
 
 Vaikimisi kasutatakse kohalikku teenust aadressil `http://127.0.0.1:8000`. Teenust
@@ -23,7 +23,7 @@ Docs ei näita valitud teksti teistele rakendustele, seetõttu kopeeritakse see 
 ja taastatakse lõikelaua varasem sisu. Tekst võib jääda Windowsi lõikelaua ajalukku.
 
 Paroolivälju, muudetavuseta teksti ega administraatorina käivitatud rakendusi ei loeta.
-Esimene kontroll pärast Firefoxi käivitamist võib võtta paar sekundit.
+Esimene kontroll pärast brauseri käivitamist võib võtta paar sekundit.
 
 ## Arendamine
 

@@ -60,7 +60,7 @@ internal sealed class ClipboardSelectionCopier(Func<IntPtr> clipboardOwner) : IS
             Thread.Sleep(10);
         }
 
-        // Firefox fills the clipboard in several steps; wait until it has settled.
+        // The browser fills the clipboard in several steps; wait until it has settled.
         uint copied;
         do
         {

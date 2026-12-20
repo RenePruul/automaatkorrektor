@@ -50,13 +50,13 @@ public partial class App : Application
         var helperWindow = () => new WindowInteropHelper(_flyout).Handle;
         var reader = new GoogleDocsReader(
             new SelectedTextReader(UiaFocusedElement.Current),
-            FirefoxAwareReader.IsGoogleDocsFocusedAsync,
+            BrowserAwareReader.IsGoogleDocsFocusedAsync,
             () => _settings.Current.CopyFromGoogleDocs,
             new ClipboardSelectionCopier(helperWindow)
         );
         _controller = new LanguageCheckController(
             _settings,
-            new FirefoxAwareReader(reader, _foreground, helperWindow),
+            new BrowserAwareReader(reader, _foreground, helperWindow),
             _api
         );
 

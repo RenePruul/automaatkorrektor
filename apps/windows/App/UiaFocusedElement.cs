@@ -14,6 +14,8 @@ internal sealed class UiaFocusedElement(AutomationElement element) : IFocusedEle
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData)
     );
 
+    private const string Firefox = "Gecko";
+    private const string Chrome = "Chrome";
     private readonly AutomationElement _element = element;
 
     public static UiaFocusedElement? Current() =>
@@ -37,7 +39,7 @@ internal sealed class UiaFocusedElement(AutomationElement element) : IFocusedEle
                 && (
                     current.ControlType == ControlType.Edit
                     || current.ControlType == ControlType.Document
-                    || IsFirefoxEditor(current)
+                    || IsBrowserEditor(current)
                 );
         }
     }
@@ -51,39 +53,61 @@ internal sealed class UiaFocusedElement(AutomationElement element) : IFocusedEle
         {
             var current = _element.Current;
             return current.HasKeyboardFocus
-                && (current.ControlType == ControlType.Edit || IsFirefoxEditor(current));
+                && (current.ControlType == ControlType.Edit || IsBrowserEditor(current));
         }
     }
 
-    /// <summary>The address of the page or frame around the field, or null outside web pages.</summary>
-    public string? PageAddress
+    /// <summary>
+    /// The address of the page whose frame holds the field, or null when there is no such frame.
+    /// Firefox reports a blank frame with the address of its page; Chrome reports "about:blank".
+    /// </summary>
+    public string? FrameAddress
     {
         get
         {
+            var isInsideBlankFrame = false;
             for (var element = _element; element is not null; element = TreeWalker.RawViewWalker.GetParent(element))
             {
-                if (element.Current is { FrameworkId: "Gecko" } current && current.ControlType == ControlType.Document)
+                var current = element.Current;
+                if (
+                    current.ControlType != ControlType.Document
+                    || !IsBrowserContent(current)
+                    || !element.TryGetCurrentPattern(ValuePattern.Pattern, out var value)
+                )
                 {
-                    return element.TryGetCurrentPattern(ValuePattern.Pattern, out var value)
-                        ? ((ValuePattern)value).Current.Value
-                        : null;
+                    continue;
                 }
+
+                var address = ((ValuePattern)value).Current.Value;
+                if (current.FrameworkId == Firefox || isInsideBlankFrame)
+                {
+                    return address;
+                }
+
+                if (address != "about:blank")
+                {
+                    return null;
+                }
+
+                isInsideBlankFrame = true;
             }
 
             return null;
         }
     }
 
-    /// <summary>Firefox itself answered, rather than Windows on behalf of its window.</summary>
-    public bool IsFirefoxFocus =>
-        _element.Current is { FrameworkId: "Gecko", HasKeyboardFocus: true };
+    /// <summary>The browser itself answered, rather than Windows on behalf of its window.</summary>
+    public bool IsBrowserFocus => _element.Current is { HasKeyboardFocus: true } current && IsBrowserContent(current);
 
     /// <summary>The page has reached the accessibility tree.</summary>
     public bool HasName => _element.Current.Name.Length > 0;
 
     // An editable area without a textbox role is a group. IsReadOnly still rejects ordinary groups.
-    private static bool IsFirefoxEditor(AutomationElement.AutomationElementInformation current) =>
-        current.FrameworkId == "Gecko" && current.ControlType == ControlType.Group;
+    private static bool IsBrowserEditor(AutomationElement.AutomationElementInformation current) =>
+        IsBrowserContent(current) && current.ControlType == ControlType.Group;
+
+    private static bool IsBrowserContent(AutomationElement.AutomationElementInformation current) =>
+        current.FrameworkId is Firefox or Chrome;
 
     public ISelectedRange? GetSelection()
     {

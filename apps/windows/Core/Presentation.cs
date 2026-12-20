@@ -36,7 +36,7 @@ public sealed record Presentation(string Title, string Detail, Tone Tone)
                 Tone.Caution
             ),
             CheckState.Failed { Failure: var failure } => ForFailure(failure),
-            _ => new("Programm on tööks valmis", "Vali Notepadis või Firefoxis tekst ja käivita kontroll.", Tone.Success),
+            _ => new("Programm on tööks valmis", "Vali Notepadis, Firefoxis või Chrome'is tekst ja käivita kontroll.", Tone.Success),
         };
 
     private static Presentation ForProblem(SelectionProblem problem) =>
@@ -45,7 +45,7 @@ public sealed record Presentation(string Title, string Detail, Tone Tone)
             SelectionProblem.NoSelection => new("Teksti pole valitud", "Vali kontrollimiseks tekst.", Tone.Caution),
             SelectionProblem.ReselectionNeeded => new(
                 "Vali tekst uuesti",
-                "Firefox on nüüd valmis. Vali tekst uuesti ja käivita kontroll.",
+                "Brauser on nüüd valmis. Vali tekst uuesti ja käivita kontroll.",
                 Tone.Caution
             ),
             SelectionProblem.TooLong => new(
@@ -75,7 +75,7 @@ public sealed record Presentation(string Title, string Detail, Tone Tone)
             ),
             _ => new(
                 "Tekstivälja ei toetata",
-                "Praegu saab kontrollida muudetavat teksti Notepadis ja Firefoxis.",
+                "Praegu saab kontrollida muudetavat teksti Notepadis, Firefoxis ja Chrome'is.",
                 Tone.Caution
             ),
         };
