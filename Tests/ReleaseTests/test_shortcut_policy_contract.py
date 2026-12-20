@@ -25,7 +25,7 @@ def declaration_body(source: str, declaration: str) -> str:
 
 class ShortcutPolicyContractTests(unittest.TestCase):
     def test_production_recorder_applies_the_required_conflict_policy(self):
-        source = ADAPTER.read_text()
+        source = ADAPTER.read_text(encoding="utf-8")
         recorder = declaration_body(source, "struct GlobalShortcutRecorder")
         policy_modifier = declaration_body(
             source, "func requiredKeyboardShortcutConflictPolicy()"
