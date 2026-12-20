@@ -8,6 +8,9 @@ public enum SelectionProblem
     ReselectionNeeded,
     TooLong,
     UnsupportedField,
+
+    /// <summary>Copying from Google Docs is turned off in settings.</summary>
+    GoogleDocsNotAllowed,
     ElevatedApplication,
     FocusChanged,
     Unavailable,

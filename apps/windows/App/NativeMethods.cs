@@ -70,6 +70,65 @@ internal static class NativeMethods
     [DllImport("user32.dll")]
     public static extern bool DestroyIcon(IntPtr icon);
 
+    [DllImport("user32.dll")]
+    public static extern short GetAsyncKeyState(int virtualKey);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    public static extern uint SendInput(uint count, KeyboardInput[] inputs, int size);
+
+    /// <summary>INPUT for a keyboard event; the size covers the larger mouse variant.</summary>
+    [StructLayout(LayoutKind.Explicit, Size = 40)]
+    public readonly struct KeyboardInput(ushort virtualKey, bool isRelease)
+    {
+        [FieldOffset(0)]
+        private readonly uint _type = 1;
+
+        [FieldOffset(8)]
+        private readonly ushort _virtualKey = virtualKey;
+
+        [FieldOffset(12)]
+        private readonly uint _flags = isRelease ? 2u : 0u;
+    }
+
+    [DllImport("user32.dll", SetLastError = true)]
+    public static extern bool OpenClipboard(IntPtr owner);
+
+    [DllImport("user32.dll")]
+    public static extern bool CloseClipboard();
+
+    [DllImport("user32.dll")]
+    public static extern bool EmptyClipboard();
+
+    [DllImport("user32.dll")]
+    public static extern uint EnumClipboardFormats(uint previous);
+
+    [DllImport("user32.dll")]
+    public static extern IntPtr GetClipboardData(uint format);
+
+    [DllImport("user32.dll")]
+    public static extern IntPtr SetClipboardData(uint format, IntPtr memory);
+
+    [DllImport("user32.dll")]
+    public static extern uint GetClipboardSequenceNumber();
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    public static extern uint RegisterClipboardFormat(string name);
+
+    [DllImport("kernel32.dll")]
+    public static extern IntPtr GlobalAlloc(uint flags, nuint size);
+
+    [DllImport("kernel32.dll")]
+    public static extern nuint GlobalSize(IntPtr memory);
+
+    [DllImport("kernel32.dll")]
+    public static extern IntPtr GlobalLock(IntPtr memory);
+
+    [DllImport("kernel32.dll")]
+    public static extern bool GlobalUnlock(IntPtr memory);
+
+    [DllImport("kernel32.dll")]
+    public static extern IntPtr GlobalFree(IntPtr memory);
+
     [DllImport("dwmapi.dll")]
     public static extern int DwmSetWindowAttribute(IntPtr window, int attribute, ref int value, int size);
 

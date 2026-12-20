@@ -18,6 +18,10 @@ Vaikimisi kasutatakse kohalikku teenust aadressil `http://127.0.0.1:8000`. Teenu
 saab muuta valiku **Seaded → Näita täpsemaid seadeid** all. Teise arvutisse saadetakse
 teksti ainult HTTPS-iga ja pärast sinu luba.
 
+Google Docsis tuleb kontroll enne lubada: **Seaded → Luba kontroll Google Docsis**.
+Docs ei näita valitud teksti teistele rakendustele, seetõttu kopeeritakse see lõikelauale
+ja taastatakse lõikelaua varasem sisu. Tekst võib jääda Windowsi lõikelaua ajalukku.
+
 Paroolivälju, muudetavuseta teksti ega administraatorina käivitatud rakendusi ei loeta.
 Esimene kontroll pärast Firefoxi käivitamist võib võtta paar sekundit.
 

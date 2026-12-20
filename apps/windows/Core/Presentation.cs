@@ -53,6 +53,11 @@ public sealed record Presentation(string Title, string Detail, Tone Tone)
                 "Korraga saab kontrollida kuni 10 000 märki.",
                 Tone.Caution
             ),
+            SelectionProblem.GoogleDocsNotAllowed => new(
+                "Google Docs on välja lülitatud",
+                "Selle kasutamiseks luba seadetes tekst lõikelaua kaudu lugeda.",
+                Tone.Caution
+            ),
             SelectionProblem.ElevatedApplication => new(
                 "Teksti ei saa lugeda",
                 "Rakendus töötab administraatorina. Ava see tavaliste õigustega.",

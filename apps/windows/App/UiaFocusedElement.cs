@@ -55,6 +55,25 @@ internal sealed class UiaFocusedElement(AutomationElement element) : IFocusedEle
         }
     }
 
+    /// <summary>The address of the page or frame around the field, or null outside web pages.</summary>
+    public string? PageAddress
+    {
+        get
+        {
+            for (var element = _element; element is not null; element = TreeWalker.RawViewWalker.GetParent(element))
+            {
+                if (element.Current is { FrameworkId: "Gecko" } current && current.ControlType == ControlType.Document)
+                {
+                    return element.TryGetCurrentPattern(ValuePattern.Pattern, out var value)
+                        ? ((ValuePattern)value).Current.Value
+                        : null;
+                }
+            }
+
+            return null;
+        }
+    }
+
     /// <summary>Firefox itself answered, rather than Windows on behalf of its window.</summary>
     public bool IsFirefoxFocus =>
         _element.Current is { FrameworkId: "Gecko", HasKeyboardFocus: true };

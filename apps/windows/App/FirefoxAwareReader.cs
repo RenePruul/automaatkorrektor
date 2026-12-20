@@ -63,6 +63,18 @@ internal sealed class FirefoxAwareReader : ISelectionReader
         }
     }
 
+    /// <summary>True when the text area of a Google Docs document has focus in Firefox.</summary>
+    public static async Task<bool> IsGoogleDocsFocusedAsync(CancellationToken cancellation) =>
+        FirefoxProcess(NativeMethods.GetForegroundWindow()) is { } process
+        && await IsTrueAsync(
+            element =>
+                element.ProcessId == process
+                && element.IsInsidePage
+                && !element.IsPassword
+                && GoogleDocs.IsDocumentAddress(element.PageAddress),
+            cancellation
+        );
+
     /// <summary>Asks only for the focused element, which is enough to start the support.</summary>
     private async void RequestSupport(IntPtr window)
     {
