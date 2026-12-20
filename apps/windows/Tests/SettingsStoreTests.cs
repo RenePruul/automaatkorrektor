@@ -16,13 +16,14 @@ public sealed class SettingsStoreTests : IDisposable
         Assert.True(settings.Endpoint.IsLocal);
         Assert.False(settings.ShowAdvanced);
         Assert.False(settings.CopyFromGoogleDocs);
+        Assert.False(settings.AllowCorrections);
     }
 
     [Fact]
     public void Saved_settings_survive_a_restart()
     {
         var endpoint = ServiceEndpoint.Parse("https://keel.example.ee:8443");
-        var saved = new AppSettings(endpoint, null, true, endpoint.ConsentOrigin, CopyFromGoogleDocs: true);
+        var saved = new AppSettings(endpoint, null, true, endpoint.ConsentOrigin, CopyFromGoogleDocs: true, AllowCorrections: true);
         _files.Open().Save(saved);
         Assert.Equal(saved, _files.Open().Current);
     }

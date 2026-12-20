@@ -6,12 +6,14 @@ namespace Automaatkorrektor.Core;
 /// <param name="ShowAdvanced">Whether the settings window reveals advanced options.</param>
 /// <param name="ConsentedOrigin">The only remote service that may receive selected text.</param>
 /// <param name="CopyFromGoogleDocs">Whether Google Docs text may be read through the clipboard.</param>
+/// <param name="AllowCorrections">Whether text may be sent to TartuNLP when corrections are requested.</param>
 public sealed record AppSettings(
     ServiceEndpoint Endpoint,
     Shortcut? Shortcut,
     bool ShowAdvanced,
     ServiceOrigin? ConsentedOrigin,
-    bool CopyFromGoogleDocs = false
+    bool CopyFromGoogleDocs = false,
+    bool AllowCorrections = false
 )
 {
     public static readonly AppSettings Default = new(ServiceEndpoint.Default, Shortcut.Default, false, null);
@@ -45,6 +47,7 @@ public sealed class SettingsStore
             ShowAdvanced = settings.ShowAdvanced,
             ConsentedOrigin = settings.ConsentedOrigin?.Display,
             CopyFromGoogleDocs = settings.CopyFromGoogleDocs,
+            AllowCorrections = settings.AllowCorrections,
         };
 
         Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(_path))!);
@@ -86,7 +89,8 @@ public sealed class SettingsStore
             shortcut,
             contents.ShowAdvanced,
             ServiceEndpoint.TryParse(contents.ConsentedOrigin, out var consented) ? consented.ConsentOrigin : null,
-            contents.CopyFromGoogleDocs
+            contents.CopyFromGoogleDocs,
+            contents.AllowCorrections
         );
     }
 
@@ -97,5 +101,6 @@ public sealed class SettingsStore
         public bool ShowAdvanced { get; set; }
         public string? ConsentedOrigin { get; set; }
         public bool CopyFromGoogleDocs { get; set; }
+        public bool AllowCorrections { get; set; }
     }
 }

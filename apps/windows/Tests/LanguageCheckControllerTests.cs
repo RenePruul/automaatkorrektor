@@ -9,12 +9,13 @@ public sealed class LanguageCheckControllerTests : IDisposable
     private readonly SettingsStore _settings;
     private readonly FakeReader _reader = new();
     private readonly FakeDetector _detector = new();
+    private readonly FakeCorrector _corrector = new();
     private readonly LanguageCheckController _controller;
 
     public LanguageCheckControllerTests()
     {
         _settings = _files.Open();
-        _controller = new LanguageCheckController(_settings, _reader, _detector);
+        _controller = new LanguageCheckController(_settings, _reader, _detector, _corrector);
     }
 
     public void Dispose() => _files.Dispose();
@@ -102,6 +103,66 @@ public sealed class LanguageCheckControllerTests : IDisposable
     }
 
     [Fact]
+    public async Task Corrections_need_consent_and_a_second_request()
+    {
+        await _controller.CheckAsync();
+        Assert.True(_controller.CanCorrect);
+        Assert.Empty(_corrector.Texts); // Checking the language must not send text to the corrector.
+
+        await _controller.CorrectAsync();
+        Assert.IsType<CheckState.CorrectionConsentRequired>(_controller.State);
+        _controller.GrantConsent();
+        Assert.Equal(new CheckState.Verdict(LanguageVerdict.Estonian), _controller.State);
+        Assert.Empty(_corrector.Texts);
+        Assert.True(_files.Open().Current.AllowCorrections);
+
+        await _controller.CorrectAsync();
+        Assert.Equal(["Tere"], _corrector.Texts);
+        Assert.Equal(new CheckState.Corrected(FakeCorrector.Result), _controller.State);
+    }
+
+    [Theory]
+    [InlineData(LanguageVerdict.Estonian, true)]
+    [InlineData(LanguageVerdict.Uncertain, true)]
+    [InlineData(LanguageVerdict.NotEstonian, false)]
+    public async Task Corrections_are_not_offered_for_other_languages(LanguageVerdict verdict, bool offered)
+    {
+        _settings.Save(_settings.Current with { AllowCorrections = true });
+        _detector.Verdict = verdict;
+        await _controller.CheckAsync();
+        Assert.Equal(offered, _controller.CanCorrect);
+        await _controller.CorrectAsync();
+        Assert.Equal(offered ? 1 : 0, _corrector.Texts.Count);
+    }
+
+    [Fact]
+    public async Task Dismissing_forgets_the_text_and_discards_late_corrections()
+    {
+        _settings.Save(_settings.Current with { AllowCorrections = true });
+        await _controller.CheckAsync();
+        _corrector.Pending = new TaskCompletionSource<CorrectionResult>();
+        var correction = _controller.CorrectAsync();
+        Assert.Equal(new CheckState.Correcting(), _controller.State);
+        _controller.Dismiss();
+        _corrector.Pending.SetResult(FakeCorrector.Result);
+        await correction;
+        Assert.Equal(new CheckState.Ready(), _controller.State);
+
+        await _controller.CorrectAsync();
+        Assert.Single(_corrector.Texts);
+    }
+
+    [Fact]
+    public async Task Correction_failure_has_its_own_state()
+    {
+        _settings.Save(_settings.Current with { AllowCorrections = true });
+        await _controller.CheckAsync();
+        _corrector.Failure = DetectionFailure.Timeout;
+        await _controller.CorrectAsync();
+        Assert.Equal(new CheckState.CorrectionFailed(DetectionFailure.Timeout), _controller.State);
+    }
+
+    [Fact]
     public void Every_state_has_text()
     {
         CheckState[] states =
@@ -112,6 +173,11 @@ public sealed class LanguageCheckControllerTests : IDisposable
             .. Enum.GetValues<LanguageVerdict>().Select(v => new CheckState.Verdict(v)),
             .. Enum.GetValues<SelectionProblem>().Select(p => new CheckState.Blocked(p)),
             .. Enum.GetValues<DetectionFailure>().Select(f => new CheckState.Failed(f)),
+            .. Enum.GetValues<DetectionFailure>().Select(f => new CheckState.CorrectionFailed(f)),
+            new CheckState.CorrectionConsentRequired(LanguageVerdict.Estonian),
+            new CheckState.Correcting(),
+            new CheckState.Corrected(FakeCorrector.Result),
+            new CheckState.Corrected(new CorrectionResult([], "Tere")),
         ];
         Assert.All(states, state => Assert.NotEmpty(Presentation.For(state).Title));
         Assert.Contains("https://keel.example.ee", Presentation.For(states[2]).Detail);
@@ -136,6 +202,7 @@ public sealed class LanguageCheckControllerTests : IDisposable
         public List<string> Texts { get; } = [];
         public List<ServiceEndpoint> Endpoints { get; } = [];
         public DetectionFailure? Failure { get; set; }
+        public LanguageVerdict Verdict { get; set; } = LanguageVerdict.Estonian;
 
         public Task<LanguageVerdict> DetectAsync(string text, ServiceEndpoint endpoint, CancellationToken cancellation)
         {
@@ -143,7 +210,23 @@ public sealed class LanguageCheckControllerTests : IDisposable
             Endpoints.Add(endpoint);
             return Failure is { } failure
                 ? throw new DetectionException(failure)
-                : Task.FromResult(LanguageVerdict.Estonian);
+                : Task.FromResult(Verdict);
+        }
+    }
+
+    private sealed class FakeCorrector : ICorrector
+    {
+        public static readonly CorrectionResult Result = new([new Suggestion("a", "b", "c")], "b");
+        public List<string> Texts { get; } = [];
+        public DetectionFailure? Failure { get; set; }
+        public TaskCompletionSource<CorrectionResult>? Pending { get; set; }
+
+        public Task<CorrectionResult> CorrectAsync(string text, CancellationToken cancellation)
+        {
+            Texts.Add(text);
+            return Failure is { } failure
+                ? throw new DetectionException(failure)
+                : Pending?.Task ?? Task.FromResult(Result);
         }
     }
 }

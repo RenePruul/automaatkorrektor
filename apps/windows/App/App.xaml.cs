@@ -13,6 +13,7 @@ public partial class App : Application
     private Mutex? _singleInstance;
     private SettingsStore _settings = null!;
     private LanguageApiClient _api = null!;
+    private TartuNlpCorrector _corrector = null!;
     private LanguageCheckController _controller = null!;
     private GlobalHotkey _hotkey = null!;
     private ForegroundTracker _foreground = null!;
@@ -46,6 +47,7 @@ public partial class App : Application
             );
         _settings = new SettingsStore(Path.Combine(directory, "settings.json"));
         _api = new LanguageApiClient();
+        _corrector = new TartuNlpCorrector();
         _foreground = new ForegroundTracker();
         var helperWindow = () => new WindowInteropHelper(_flyout).Handle;
         var reader = new GoogleDocsReader(
@@ -57,7 +59,8 @@ public partial class App : Application
         _controller = new LanguageCheckController(
             _settings,
             new BrowserAwareReader(reader, _foreground, helperWindow),
-            _api
+            _api,
+            _corrector
         );
 
         _hotkey = new GlobalHotkey();
@@ -92,6 +95,7 @@ public partial class App : Application
             _foreground.Dispose();
             _hotkey.Dispose();
             _api.Dispose();
+            _corrector.Dispose();
             _singleInstance.Dispose();
         }
 
