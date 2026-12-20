@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Windows.Automation;
@@ -204,7 +205,18 @@ internal static class Program
 
     private static uint GetIntegrityLevel(Process process)
     {
-        if (!OpenProcessToken(process.Handle, TokenQuery, out var token))
+        IntPtr processHandle;
+        try
+        {
+            processHandle = process.Handle;
+        }
+        catch (Win32Exception exception) when (exception.NativeErrorCode == ErrorAccessDenied)
+        {
+            // Kõrgemate õigustega protsessi pidet tavaõigustes ei anta.
+            throw new UnauthorizedAccessException(exception.Message, exception);
+        }
+
+        if (!OpenProcessToken(processHandle, TokenQuery, out var token))
         {
             throw new UnauthorizedAccessException();
         }
@@ -257,6 +269,7 @@ internal static class Program
         }
     }
 
+    private const int ErrorAccessDenied = 5;
     private const uint TokenQuery = 0x0008;
     private const int TokenIntegrityLevel = 25;
 
