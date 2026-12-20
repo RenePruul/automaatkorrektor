@@ -5,11 +5,13 @@ namespace Automaatkorrektor.Core;
 /// <param name="Shortcut">Null when the user removed the shortcut.</param>
 /// <param name="ShowAdvanced">Whether the settings window reveals advanced options.</param>
 /// <param name="ConsentedOrigin">The only remote service that may receive selected text.</param>
+/// <param name="CopyFromGoogleDocs">Whether Google Docs text may be read through the clipboard.</param>
 public sealed record AppSettings(
     ServiceEndpoint Endpoint,
     Shortcut? Shortcut,
     bool ShowAdvanced,
-    ServiceOrigin? ConsentedOrigin
+    ServiceOrigin? ConsentedOrigin,
+    bool CopyFromGoogleDocs = false
 )
 {
     public static readonly AppSettings Default = new(ServiceEndpoint.Default, Shortcut.Default, false, null);
@@ -42,6 +44,7 @@ public sealed class SettingsStore
             Shortcut = settings.Shortcut?.ToString() ?? string.Empty,
             ShowAdvanced = settings.ShowAdvanced,
             ConsentedOrigin = settings.ConsentedOrigin?.Display,
+            CopyFromGoogleDocs = settings.CopyFromGoogleDocs,
         };
 
         Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(_path))!);
@@ -82,7 +85,8 @@ public sealed class SettingsStore
             ServiceEndpoint.TryParse(contents.ServiceUrl, out var endpoint) ? endpoint : ServiceEndpoint.Default,
             shortcut,
             contents.ShowAdvanced,
-            ServiceEndpoint.TryParse(contents.ConsentedOrigin, out var consented) ? consented.ConsentOrigin : null
+            ServiceEndpoint.TryParse(contents.ConsentedOrigin, out var consented) ? consented.ConsentOrigin : null,
+            contents.CopyFromGoogleDocs
         );
     }
 
@@ -92,5 +96,6 @@ public sealed class SettingsStore
         public string? Shortcut { get; set; }
         public bool ShowAdvanced { get; set; }
         public string? ConsentedOrigin { get; set; }
+        public bool CopyFromGoogleDocs { get; set; }
     }
 }

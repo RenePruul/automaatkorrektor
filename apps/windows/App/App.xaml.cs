@@ -47,13 +47,16 @@ public partial class App : Application
         _settings = new SettingsStore(Path.Combine(directory, "settings.json"));
         _api = new LanguageApiClient();
         _foreground = new ForegroundTracker();
+        var helperWindow = () => new WindowInteropHelper(_flyout).Handle;
+        var reader = new GoogleDocsReader(
+            new SelectedTextReader(UiaFocusedElement.Current),
+            BrowserAwareReader.IsGoogleDocsFocusedAsync,
+            () => _settings.Current.CopyFromGoogleDocs,
+            new ClipboardSelectionCopier(helperWindow)
+        );
         _controller = new LanguageCheckController(
             _settings,
-            new FirefoxAwareReader(
-                new SelectedTextReader(UiaFocusedElement.Current),
-                _foreground,
-                () => new WindowInteropHelper(_flyout).Handle
-            ),
+            new BrowserAwareReader(reader, _foreground, helperWindow),
             _api
         );
 

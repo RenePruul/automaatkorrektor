@@ -4,11 +4,11 @@ using Automaatkorrektor.Core;
 namespace Automaatkorrektor.App;
 
 /// <summary>
-/// Firefox starts its accessibility support on the first request, and from then on reports
-/// only changes of focus and selection. Support is therefore requested as soon as Firefox
-/// becomes active, and the first check in each Firefox process refreshes a missed focus.
+/// Browsers start their accessibility support on the first request, so it is requested as soon
+/// as a browser becomes active. Firefox then reports only changes of focus and selection;
+/// the first check in each Firefox process therefore refreshes a missed focus.
 /// </summary>
-internal sealed class FirefoxAwareReader : ISelectionReader
+internal sealed class BrowserAwareReader : ISelectionReader
 {
     private static readonly TimeSpan StepTimeout = TimeSpan.FromSeconds(2);
     private static readonly TimeSpan StartTimeout = TimeSpan.FromSeconds(10);
@@ -16,10 +16,10 @@ internal sealed class FirefoxAwareReader : ISelectionReader
     private readonly ISelectionReader _reader;
     private readonly ForegroundTracker _foreground;
     private readonly Func<IntPtr> _helperWindow;
-    private uint _requestedProcess;
-    private uint _readyProcess;
+    private readonly HashSet<uint> _requestedProcesses = [];
+    private readonly HashSet<uint> _readyProcesses = [];
 
-    public FirefoxAwareReader(ISelectionReader reader, ForegroundTracker foreground, Func<IntPtr> helperWindow)
+    public BrowserAwareReader(ISelectionReader reader, ForegroundTracker foreground, Func<IntPtr> helperWindow)
     {
         _reader = reader;
         _foreground = foreground;
@@ -31,19 +31,19 @@ internal sealed class FirefoxAwareReader : ISelectionReader
     public async Task<string> ReadAsync(CancellationToken cancellation)
     {
         var window = NativeMethods.GetForegroundWindow();
-        if (FirefoxProcess(window) is not { } process || process == _readyProcess)
+        if (BrowserProcess(window) is not { } process || _readyProcesses.Contains(process))
         {
             return await _reader.ReadAsync(cancellation);
         }
 
-        if (!await PrepareAsync(window, cancellation))
+        if (!await PrepareAsync(window, process, cancellation))
         {
             return await _reader.ReadAsync(cancellation);
         }
 
-        _readyProcess = process;
+        _readyProcesses.Add(process);
 
-        // Firefox announces the selection slightly later than the focus.
+        // The browser announces the selection slightly later than the focus.
         var deadline = DateTime.UtcNow + SelectionTimeout;
         while (true)
         {
@@ -63,36 +63,52 @@ internal sealed class FirefoxAwareReader : ISelectionReader
         }
     }
 
+    /// <summary>True when the text area of a Google Docs document has focus in a browser.</summary>
+    public static async Task<bool> IsGoogleDocsFocusedAsync(CancellationToken cancellation) =>
+        BrowserProcess(NativeMethods.GetForegroundWindow()) is { } process
+        && await IsTrueAsync(
+            element =>
+                element.ProcessId == process
+                && element.IsInsidePage
+                && !element.IsPassword
+                && GoogleDocs.IsDocumentAddress(element.FrameAddress),
+            cancellation
+        );
+
     /// <summary>Asks only for the focused element, which is enough to start the support.</summary>
     private async void RequestSupport(IntPtr window)
     {
-        if (FirefoxProcess(window) is { } process && process != _requestedProcess)
+        if (BrowserProcess(window) is { } process && _requestedProcesses.Add(process))
         {
-            // A new Firefox window appears before Firefox can answer, so ask until it does.
-            _requestedProcess = process;
+            // A new window appears before the browser can answer, so ask until it does.
             var answered = await WaitForAsync(
-                element => element.ProcessId == process && element.IsFirefoxFocus,
+                element => element.ProcessId == process && element.IsBrowserFocus,
                 StartTimeout,
                 CancellationToken.None
             );
-            if (!answered && _requestedProcess == process)
+            if (!answered)
             {
-                _requestedProcess = 0; // Try again the next time Firefox becomes active.
+                _requestedProcesses.Remove(process); // Try again the next time the browser becomes active.
             }
         }
     }
 
-    private static uint? FirefoxProcess(IntPtr window)
+    private static uint? BrowserProcess(IntPtr window)
     {
         _ = NativeMethods.GetWindowThreadProcessId(window, out var process);
-        return UiaFocusedElement.Applications.IsFirefox(ProcessInspector.ExecutablePath((int)process))
+        return UiaFocusedElement.Applications.IsBrowser(ProcessInspector.ExecutablePath((int)process))
             ? process
             : null;
     }
 
-    /// <returns>True when Firefox reports the focused field.</returns>
-    private async Task<bool> PrepareAsync(IntPtr window, CancellationToken cancellation)
+    /// <returns>True when the browser reports the focused field.</returns>
+    private async Task<bool> PrepareAsync(IntPtr window, uint process, CancellationToken cancellation)
     {
+        if (!UiaFocusedElement.Applications.IsFirefox(ProcessInspector.ExecutablePath((int)process)))
+        {
+            return await WaitForAsync(element => element.IsBrowserFocus, StepTimeout, cancellation);
+        }
+
         await WaitForAsync(element => element.IsInsidePage || element.HasName, StepTimeout, cancellation);
         if (await IsTrueAsync(element => element.IsInsidePage, cancellation))
         {

@@ -10,7 +10,9 @@ public sealed class SupportedApplications(
     string localApplicationData
 )
 {
-    public bool IsSupported(string? path) => IsNotepad(path) || IsFirefox(path);
+    public bool IsSupported(string? path) => IsNotepad(path) || IsBrowser(path);
+
+    public bool IsBrowser(string? path) => IsFirefox(path) || IsChrome(path);
 
     public bool IsNotepad(string? path) =>
         IsOneOf(
@@ -27,6 +29,14 @@ public sealed class SupportedApplications(
             Path.Combine(programFilesX86, "Mozilla Firefox", "firefox.exe"),
             Path.Combine(localApplicationData, "Mozilla Firefox", "firefox.exe")
         ) || IsStorePackage(path, "Mozilla.Firefox_", "firefox.exe");
+
+    public bool IsChrome(string? path) =>
+        IsOneOf(
+            path,
+            Path.Combine(programFiles, "Google", "Chrome", "Application", "chrome.exe"),
+            Path.Combine(programFilesX86, "Google", "Chrome", "Application", "chrome.exe"),
+            Path.Combine(localApplicationData, "Google", "Chrome", "Application", "chrome.exe")
+        );
 
     private static bool IsOneOf(string? path, params string[] expected) =>
         expected.Contains(path, StringComparer.OrdinalIgnoreCase);

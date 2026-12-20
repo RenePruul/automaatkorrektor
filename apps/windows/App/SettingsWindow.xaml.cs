@@ -28,6 +28,7 @@ public partial class SettingsWindow : Window
         AddressBox.Text = isDefaultService ? string.Empty : current.Endpoint.BaseUrl;
         LocalService.IsChecked = isDefaultService;
         CustomService.IsChecked = !isDefaultService;
+        GoogleDocsToggle.IsChecked = current.CopyFromGoogleDocs;
         AdvancedToggle.IsChecked = current.ShowAdvanced;
         RefreshService();
     }
@@ -180,6 +181,7 @@ public partial class SettingsWindow : Window
             Endpoint = endpoint,
             Shortcut = _shortcut,
             ShowAdvanced = AdvancedToggle.IsChecked == true,
+            CopyFromGoogleDocs = GoogleDocsToggle.IsChecked == true,
         };
         if (TrySave(updated))
         {

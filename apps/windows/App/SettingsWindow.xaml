@@ -35,6 +35,13 @@
 
       <Border Height="1" Margin="0,18" Background="{StaticResource Line}" />
 
+      <CheckBox x:Name="GoogleDocsToggle" AutomationProperties.AutomationId="GoogleDocs" Content="Luba kontroll Google Docsis"
+                FontWeight="SemiBold" />
+      <TextBlock Style="{StaticResource Caption}" Margin="20,4,0,0"
+                 Text="Valitud tekst loetakse lõikelaua kaudu ja varasem sisu taastatakse. Tekst võib jääda Windowsi lõikelaua ajalukku." />
+
+      <Border Height="1" Margin="0,18" Background="{StaticResource Line}" />
+
       <CheckBox x:Name="AdvancedToggle" AutomationProperties.AutomationId="Advanced" Content="Näita täpsemaid seadeid"
                 FontWeight="SemiBold" Checked="OnServiceChanged" Unchecked="OnServiceChanged" />
       <TextBlock Style="{StaticResource Caption}" Margin="20,4,0,0"
