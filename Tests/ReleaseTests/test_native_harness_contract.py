@@ -10,7 +10,7 @@ HARNESS_BUNDLE = "ee.elle.Automaatkorrektor.AXIntegrationHarness"
 
 class NativeHarnessContractTests(unittest.TestCase):
     def test_swift_package_does_not_publish_an_unbundled_host(self):
-        package = (REPO / "Package.swift").read_text()
+        package = (REPO / "Package.swift").read_text(encoding="utf-8")
         self.assertNotIn('.executable(name: "NativeTextControlHost"', package)
         self.assertNotIn('.executableTarget(name: "NativeTextControlHost"', package)
 
@@ -18,13 +18,13 @@ class NativeHarnessContractTests(unittest.TestCase):
         reader = (
             REPO
             / "Sources/AutomaatkorrektorMacOS/AccessibilitySelectedTextReader.swift"
-        ).read_text()
+        ).read_text(encoding="utf-8")
         harness = (
             REPO / "Sources/AXIntegrationHarness/AXIntegrationHarnessApp.swift"
-        ).read_text()
+        ).read_text(encoding="utf-8")
         project = (
             REPO / "apps/macos/Automaatkorrektor.xcodeproj/project.pbxproj"
-        ).read_text()
+        ).read_text(encoding="utf-8")
 
         self.assertIn("#if AX_INTEGRATION_HARNESS", reader)
         self.assertIn("static func nativeTextControlTestHarness(", reader)
@@ -60,7 +60,7 @@ class NativeHarnessContractTests(unittest.TestCase):
     def test_test_harness_is_metadata_only_and_offline(self):
         harness = (
             REPO / "Sources/AXIntegrationHarness/AXIntegrationHarnessApp.swift"
-        ).read_text()
+        ).read_text(encoding="utf-8")
         forbidden = ["URLSession", "LanguageAPI", "http://", "https://", "print("]
         for value in forbidden:
             self.assertNotIn(value, harness)
@@ -71,7 +71,7 @@ class NativeHarnessContractTests(unittest.TestCase):
         self.assertNotIn("selectedText.value", harness)
 
     def test_operator_checklist_separates_production_and_test_policies(self):
-        checklist = (REPO / "release/MANUAL-CHECKLIST.md").read_text()
+        checklist = (REPO / "release/MANUAL-CHECKLIST.md").read_text(encoding="utf-8")
         normalized_checklist = " ".join(checklist.split())
         self.assertIn("scripts/run-native-ax-harness.sh", checklist)
         self.assertIn("Tootmisrakenduse Automaatkorrektor", checklist)

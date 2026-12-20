@@ -1,6 +1,7 @@
 import os
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -9,6 +10,10 @@ from pathlib import Path
 REPOSITORY_ROOT = Path(__file__).resolve().parents[2]
 BUILD_SCRIPT = REPOSITORY_ROOT / "scripts" / "build-release-dmg.sh"
 COMMIT = "0123456789abcdef0123456789abcdef01234567"
+
+requires_posix_shell = unittest.skipIf(
+    sys.platform == "win32", "DMG ehitusskript vajab POSIX-keskkonda"
+)
 
 
 class ReleaseArtifactContractTests(unittest.TestCase):
@@ -109,6 +114,7 @@ esac
     def tearDown(self):
         self.temporary_directory.cleanup()
 
+    @requires_posix_shell
     def test_build_produces_only_verified_dmg(self):
         result = self._build()
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -122,11 +128,13 @@ esac
         self.assertIn("hdiutil attach", commands)
         self.assertIn("hdiutil detach", commands)
 
+    @requires_posix_shell
     def test_failed_automatic_gate_stops_before_build(self):
         result = self._build(RELEASE_TEST_GATE_EXIT="1")
         self.assertNotEqual(result.returncode, 0)
         self.assertNotIn("xcodebuild", self._command_log())
 
+    @requires_posix_shell
     def test_dirty_tree_and_mismatched_tag_are_rejected_before_gate(self):
         dirty = self._build(RELEASE_TEST_DIRTY="1")
         self.assertIn("tööpuu peab olema puhas", dirty.stderr)
@@ -136,6 +144,7 @@ esac
         self.assertIn("ei osuta HEAD-ile", mismatch.stderr)
         self.assertNotIn("gate", self._command_log())
 
+    @requires_posix_shell
     def test_existing_dmg_is_not_overwritten(self):
         self.output.mkdir()
         self.dmg.write_bytes(b"existing")
