@@ -27,7 +27,8 @@
       </Grid>
 
       <StackPanel x:Name="ConsentPanel" Margin="15,0,15,14" Visibility="Collapsed">
-        <TextBlock x:Name="ConsentNote" Style="{StaticResource Caption}" />
+        <TextBlock Style="{StaticResource Caption}"
+                   Text="Kui lubad, saadetakse tekst kohe ja edaspidi iga kord, kui parandusi küsid. Luba saab seadetes tagasi võtta." />
         <TextBlock Style="{StaticResource Caption}" Margin="0,6,0,10"
                    Text="Kasuta ainult usaldusväärset teenust. Ära saada paroole, saladusi ega tundlikke isikuandmeid." />
         <StackPanel Orientation="Horizontal">
@@ -60,14 +61,14 @@
 
       <Button x:Name="CorrectButton" Style="{StaticResource PrimaryButton}" AutomationProperties.AutomationId="Correct"
               Focusable="False" HorizontalAlignment="Left" Margin="48,0,15,14" Visibility="Collapsed"
-              Content="Soovita parandusi" Click="OnCorrect" />
+              Content="Paranda ikkagi" Click="OnCorrect" />
 
       <Button x:Name="CheckButton" Style="{StaticResource MenuRow}" Click="OnCheck"
-              AutomationProperties.AutomationId="Check" AutomationProperties.Name="Kontrolli valitud teksti">
+              AutomationProperties.AutomationId="Check" AutomationProperties.Name="Paranda valitud tekst">
         <DockPanel>
           <TextBlock FontFamily="{StaticResource Icons}" Width="26" VerticalAlignment="Center" Text="&#xE768;" />
           <TextBlock x:Name="ShortcutLabel" DockPanel.Dock="Right" Style="{StaticResource Caption}" VerticalAlignment="Center" />
-          <TextBlock Text="Kontrolli valitud teksti" />
+          <TextBlock Text="Paranda valitud tekst" />
         </DockPanel>
       </Button>
       <Button Style="{StaticResource MenuRow}" Click="OnSettings"

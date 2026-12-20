@@ -15,7 +15,7 @@ public class SelectedTextReaderTests
     public static TheoryData<FakeElement, SelectionProblem> Ineligible =>
         new()
         {
-            { new() { IsSupportedApplication = false }, SelectionProblem.UnsupportedField },
+            { new() { IsSupportedApplication = false }, SelectionProblem.UnsupportedApplication },
             { new() { IsElevated = true }, SelectionProblem.ElevatedApplication },
             { new() { IsPassword = true }, SelectionProblem.UnsupportedField },
             { new() { IsFocusedTextField = false }, SelectionProblem.UnsupportedField },

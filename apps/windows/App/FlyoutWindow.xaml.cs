@@ -84,11 +84,7 @@ public partial class FlyoutWindow : Window
         ConsentPanel.Visibility = VisibleWhen(
             state is CheckState.ConsentRequired or CheckState.CorrectionConsentRequired
         );
-        ConsentNote.Text =
-            state is CheckState.CorrectionConsentRequired
-                ? "Luba salvestatakse ja seda saab seadetes muuta. Tekst saadetakse alles siis, kui küsid parandusi uuesti."
-                : "Luba salvestatakse. Teksti ei saadeta enne järgmist eraldi kontrolli.";
-        CorrectButton.Visibility = VisibleWhen(_controller.CanCorrect);
+        CorrectButton.Visibility = VisibleWhen(state is CheckState.OtherLanguage);
         var result = (state as CheckState.Corrected)?.Result;
         CorrectionPanel.Visibility = VisibleWhen(result is { Suggestions.Count: > 0 });
         Suggestions.ItemsSource = result?.Suggestions;
@@ -108,9 +104,8 @@ public partial class FlyoutWindow : Window
         _hideTimer.Stop();
         var isResult =
             _controller.State
-                is CheckState.Verdict
+                is CheckState.OtherLanguage
                     or CheckState.Blocked
-                    or CheckState.Failed
                     or CheckState.CorrectionFailed
                     or CheckState.Corrected { Result.Suggestions.Count: 0 };
         if (isResult && !IsMouseOver)
@@ -130,7 +125,7 @@ public partial class FlyoutWindow : Window
 
     private void OnCheck(object sender, RoutedEventArgs e) => CheckRequested?.Invoke();
 
-    private async void OnCorrect(object sender, RoutedEventArgs e) => await _controller.CorrectAsync();
+    private async void OnCorrect(object sender, RoutedEventArgs e) => await _controller.CorrectAnywayAsync();
 
     private void OnCopyCorrected(object sender, RoutedEventArgs e)
     {
@@ -167,6 +162,9 @@ public partial class FlyoutWindow : Window
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
             StatusDetail.Text = "Luba ei saanud salvestada. Teksti ei saadeta.";
+            return;
         }
+
+        CheckRequested?.Invoke();
     }
 }

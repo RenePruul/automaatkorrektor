@@ -1,12 +1,14 @@
 # Automaatkorrektor Windowsile
 
-Arendusversioon. Kontrollib Notepadis, Firefoxis või Chrome'is valitud teksti keelt
-ja soovitab eestikeelsele tekstile parandusi.
+Arendusversioon. Soovitab parandusi eestikeelsele tekstile, mille oled valinud Notepadis,
+Firefoxis või Chrome'is.
 
 ## Kasutamine
 
 Vajalik on Windows 10 või 11, [.NET 10 SDK](https://dotnet.microsoft.com/download)
-ja eraldi töötav [Eesti keele tuvastaja](https://github.com/RenePruul/eesti-keele-tuvastaja).
+ja internetiühendus. Soovitatav on ka eraldi töötav
+[Eesti keele tuvastaja](https://github.com/RenePruul/eesti-keele-tuvastaja): see hoiab ära võõrkeelse
+teksti saatmise korrektorile. Ilma selleta saadetakse iga valitud tekst.
 
 ```powershell
 dotnet run --project apps/windows/App
@@ -14,22 +16,23 @@ dotnet run --project apps/windows/App
 
 1. Vali tekst Notepadis või mõnel Firefoxi või Chrome'i tekstiväljal, näiteks Gmaili kirjas.
 2. Vajuta **Ctrl + Shift + F9** või klõpsa kella kõrval Automaatkorrektori ikoonil.
-3. Eestikeelse teksti puhul vajuta soovi korral **Soovita parandusi**.
+3. Vaata soovitused üle ja kopeeri parandatud tekst.
 
 Parandusi pakub Tartu Ülikooli avalik [TartuNLP korrektor](https://api.tartunlp.ai/grammar/docs).
-Valitud tekst saadetakse sinna interneti kaudu ainult pärast sinu luba ja nupule vajutamist.
+Valitud tekst saadetakse sinna interneti kaudu ainult siis, kui oled
+selleks loa andnud ja vajutad kiirklahvi või nuppu. Esimesel korral küsib rakendus luba ise.
 Rakendus sinu teksti ise ei muuda: parandatud teksti saab kopeerida.
 
 Vaikimisi kasutatakse kohalikku keeletuvastuse teenust aadressil `http://127.0.0.1:8000`. Teenust
 saab muuta valiku **Seaded → Näita täpsemaid seadeid** all. Teise arvutisse saadetakse
 teksti ainult HTTPS-iga ja pärast sinu luba.
 
-Google Docsis tuleb kontroll enne lubada: **Seaded → Luba kontroll Google Docsis**.
+Google Docsis tuleb kasutamine enne lubada: **Seaded → Luba kasutamine Google Docsis**.
 Docs ei näita valitud teksti teistele rakendustele, seetõttu kopeeritakse see lõikelauale
 ja taastatakse lõikelaua varasem sisu. Tekst võib jääda Windowsi lõikelaua ajalukku.
 
 Paroolivälju, muudetavuseta teksti ega administraatorina käivitatud rakendusi ei loeta.
-Esimene kontroll pärast brauseri käivitamist võib võtta paar sekundit.
+Esimene kord pärast brauseri käivitamist võib võtta paar sekundit.
 
 ## Arendamine
 
@@ -37,6 +40,6 @@ Esimene kontroll pärast brauseri käivitamist võib võtta paar sekundit.
 dotnet test apps/windows/Automaatkorrektor.slnx
 ```
 
-- `Core` – reeglid, seaded ja keeleteenuse klient, ilma Windowsi liideseta;
+- `Core` – reeglid, seaded ja teenuste kliendid, ilma Windowsi liideseta;
 - `App` – tegumiriba aken, seaded, kiirklahv ja teksti lugemine;
 - `Tests` – `Core`-i testid.
