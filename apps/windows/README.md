@@ -1,6 +1,7 @@
 # Automaatkorrektor Windowsile
 
-Arendusversioon. Kontrollib Notepadis, Firefoxis või Chrome'is valitud teksti keelt.
+Arendusversioon. Kontrollib Notepadis, Firefoxis või Chrome'is valitud teksti keelt
+ja soovitab eestikeelsele tekstile parandusi.
 
 ## Kasutamine
 
@@ -13,8 +14,13 @@ dotnet run --project apps/windows/App
 
 1. Vali tekst Notepadis või mõnel Firefoxi või Chrome'i tekstiväljal, näiteks Gmaili kirjas.
 2. Vajuta **Ctrl + Shift + F9** või klõpsa kella kõrval Automaatkorrektori ikoonil.
+3. Eestikeelse teksti puhul vajuta soovi korral **Soovita parandusi**.
 
-Vaikimisi kasutatakse kohalikku teenust aadressil `http://127.0.0.1:8000`. Teenust
+Parandusi pakub Tartu Ülikooli avalik [TartuNLP korrektor](https://api.tartunlp.ai/grammar/docs).
+Valitud tekst saadetakse sinna interneti kaudu ainult pärast sinu luba ja nupule vajutamist.
+Rakendus sinu teksti ise ei muuda: parandatud teksti saab kopeerida.
+
+Vaikimisi kasutatakse kohalikku keeletuvastuse teenust aadressil `http://127.0.0.1:8000`. Teenust
 saab muuta valiku **Seaded → Näita täpsemaid seadeid** all. Teise arvutisse saadetakse
 teksti ainult HTTPS-iga ja pärast sinu luba.
 

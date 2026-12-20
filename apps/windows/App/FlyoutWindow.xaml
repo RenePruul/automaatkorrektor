@@ -27,8 +27,7 @@
       </Grid>
 
       <StackPanel x:Name="ConsentPanel" Margin="15,0,15,14" Visibility="Collapsed">
-        <TextBlock Style="{StaticResource Caption}"
-                   Text="Luba salvestatakse. Teksti ei saadeta enne järgmist eraldi kontrolli." />
+        <TextBlock x:Name="ConsentNote" Style="{StaticResource Caption}" />
         <TextBlock Style="{StaticResource Caption}" Margin="0,6,0,10"
                    Text="Kasuta ainult usaldusväärset teenust. Ära saada paroole, saladusi ega tundlikke isikuandmeid." />
         <StackPanel Orientation="Horizontal">
@@ -37,6 +36,31 @@
           <Button Style="{StaticResource BaseButton}" Focusable="False" Margin="8,0,0,0" Content="Loobu" Click="OnClose" />
         </StackPanel>
       </StackPanel>
+
+      <StackPanel x:Name="CorrectionPanel" Margin="15,0,15,14" Visibility="Collapsed">
+        <ScrollViewer MaxHeight="340" VerticalScrollBarVisibility="Auto" Focusable="False">
+          <ItemsControl x:Name="Suggestions" AutomationProperties.AutomationId="Suggestions" Focusable="False">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate>
+                <StackPanel Margin="0,0,8,12">
+                  <TextBlock TextWrapping="Wrap">
+                    <Run Text="{Binding Before, Mode=OneWay}" Foreground="{StaticResource Failure}" TextDecorations="Strikethrough" />
+                    <Run Text="→" Foreground="{StaticResource Muted}" />
+                    <Run Text="{Binding After, Mode=OneWay}" Foreground="{StaticResource Success}" FontWeight="SemiBold" />
+                  </TextBlock>
+                  <TextBlock Style="{StaticResource Caption}" Margin="0,2,0,0" Text="{Binding Explanation}" />
+                </StackPanel>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </ScrollViewer>
+        <Button x:Name="CopyButton" Style="{StaticResource PrimaryButton}" AutomationProperties.AutomationId="CopyCorrected"
+                Focusable="False" HorizontalAlignment="Left" Content="Kopeeri parandatud tekst" Click="OnCopyCorrected" />
+      </StackPanel>
+
+      <Button x:Name="CorrectButton" Style="{StaticResource PrimaryButton}" AutomationProperties.AutomationId="Correct"
+              Focusable="False" HorizontalAlignment="Left" Margin="48,0,15,14" Visibility="Collapsed"
+              Content="Soovita parandusi" Click="OnCorrect" />
 
       <Button x:Name="CheckButton" Style="{StaticResource MenuRow}" Click="OnCheck"
               AutomationProperties.AutomationId="Check" AutomationProperties.Name="Kontrolli valitud teksti">

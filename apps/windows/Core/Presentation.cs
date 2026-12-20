@@ -36,6 +36,23 @@ public sealed record Presentation(string Title, string Detail, Tone Tone)
                 Tone.Caution
             ),
             CheckState.Failed { Failure: var failure } => ForFailure(failure),
+            CheckState.CorrectionConsentRequired => new(
+                "Korrektor vajab luba",
+                "Parandussoovituste saamiseks saadetakse valitud tekst Tartu Ülikooli teenusele api.tartunlp.ai.",
+                Tone.Caution
+            ),
+            CheckState.Correcting => new("Otsin parandusi", "Pikema teksti puhul võtab see kauem aega…", Tone.Progress),
+            CheckState.Corrected { Result.Suggestions.Count: 0 } => new(
+                "Parandusi ei leitud",
+                "Korrektoril ei ole sellele tekstile soovitusi.",
+                Tone.Success
+            ),
+            CheckState.Corrected { Result.Suggestions.Count: var count } => new(
+                count == 1 ? "1 parandussoovitus" : $"{count} parandussoovitust",
+                "Korrektor võib eksida. Vaata soovitused enne kasutamist üle.",
+                Tone.Caution
+            ),
+            CheckState.CorrectionFailed { Failure: var failure } => ForCorrectionFailure(failure),
             _ => new("Programm on tööks valmis", "Vali Notepadis, Firefoxis või Chrome'is tekst ja käivita kontroll.", Tone.Success),
         };
 
@@ -78,6 +95,38 @@ public sealed record Presentation(string Title, string Detail, Tone Tone)
                 "Praegu saab kontrollida muudetavat teksti Notepadis, Firefoxis ja Chrome'is.",
                 Tone.Caution
             ),
+        };
+
+    private static Presentation ForCorrectionFailure(DetectionFailure failure) =>
+        failure switch
+        {
+            DetectionFailure.Unavailable => new(
+                "Korrektor ei vasta",
+                "Kontrolli internetiühendust ja proovi uuesti.",
+                Tone.Failure
+            ),
+            DetectionFailure.Timeout => new(
+                "Korrektor ei vasta",
+                "Teenus ei vastanud õigeks ajaks. Proovi lühema tekstiga.",
+                Tone.Failure
+            ),
+            DetectionFailure.InsecureConnection => new(
+                "Ühendus pole turvaline",
+                "Korrektori sertifikaati ei saanud kinnitada. Teksti ei saadetud.",
+                Tone.Failure
+            ),
+            DetectionFailure.SentenceTooLong => new(
+                "Lause on liiga pikk",
+                "Vali lühem tekst või jaga pikk lause osadeks.",
+                Tone.Caution
+            ),
+            DetectionFailure.TooManyLines => new(
+                "Valikus on liiga palju ridu",
+                "Pika loendi või tabeli puhul vali korraga vähem ridu.",
+                Tone.Caution
+            ),
+            DetectionFailure.RateLimited => ForFailure(failure),
+            _ => new("Parandusi ei saanud küsida", "Korrektori teenusega tekkis probleem.", Tone.Failure),
         };
 
     private static Presentation ForFailure(DetectionFailure failure) =>

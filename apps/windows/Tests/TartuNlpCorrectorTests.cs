@@ -1,0 +1,263 @@
+using System.Text.Json;
+using Automaatkorrektor.Core;
+
+namespace Automaatkorrektor.Tests;
+
+public class TartuNlpCorrectorTests
+{
+    [Fact]
+    public async Task Sends_only_the_text_and_its_language()
+    {
+        using var server = new LoopbackServer(200, Response());
+        await Correct(server, "Tere, õhtu! 👋");
+
+        var request = Assert.Single(server.Requests);
+        Assert.StartsWith("POST /v2 HTTP/1.1", request);
+        var body = JsonDocument.Parse(request[(request.IndexOf("\r\n\r\n", StringComparison.Ordinal) + 4)..]);
+        Assert.Equal(
+            [("language", "et"), ("text", "Tere, õhtu! 👋")],
+            body.RootElement.EnumerateObject().Select(property => (property.Name, property.Value.GetString()!))
+        );
+    }
+
+    [Fact]
+    public async Task Describes_changes_and_shows_the_word_next_to_an_added_comma()
+    {
+        using var server = new LoopbackServer(
+            200,
+            Response(
+                Sentence(
+                    "Ta ütles et ta tuleb homme koolis.",
+                    "Ta ütles, et ta tuleb homme kooli.",
+                    Change("", ",", 8, 8, 8, 9),
+                    Change("koolis", "kooli", 27, 33, 28, 33)
+                )
+            )
+        );
+        var result = await Correct(server, "Ta ütles et ta tuleb homme koolis.");
+        Assert.Equal(
+            [new Suggestion("ütles", "ütles,", "lühike"), new Suggestion("koolis", "kooli", "lühike")],
+            result.Suggestions
+        );
+        Assert.Equal("Ta ütles, et ta tuleb homme kooli.", result.CorrectedText);
+    }
+
+    [Fact]
+    public async Task Positions_after_an_emoji_are_understood()
+    {
+        using var server = new LoopbackServer(
+            200,
+            Response(Sentence("Tore 😀 päev", "Tore 😀 päev.", Change("", ".", 11, 11, 11, 12)))
+        );
+        var suggestion = Assert.Single((await Correct(server, "Tore 😀 päev")).Suggestions);
+        Assert.Equal(("päev", "päev."), (suggestion.Before, suggestion.After));
+    }
+
+    [Fact]
+    public async Task Text_added_or_removed_at_the_start_shows_the_next_word()
+    {
+        using var server = new LoopbackServer(
+            200,
+            Response(
+                Sentence("on hea.", "See on hea.", Change("", "See", 0, 0, 0, 3)),
+                Sentence("no tere.", "tere.", Change("no", "", 0, 2, 0, 0))
+            )
+        );
+        var suggestions = (await Correct(server, "on hea. no tere.")).Suggestions;
+        Assert.Equal(
+            [("on", "See on"), ("no tere.", "tere.")],
+            suggestions.Select(suggestion => (suggestion.Before, suggestion.After))
+        );
+    }
+
+    [Fact]
+    public async Task Only_the_listed_changes_are_applied()
+    {
+        const string First = "Esimene\r\nlause  on siin.";
+        const string Second = "„Teine“ lause (laus)";
+        using var server = new LoopbackServer(
+            200,
+            Response(
+                Sentence(First, "Esimene lause on siin."),
+                Sentence(Second, "Teine lause (lause).", Change("laus", "lause", 15, 19, 13, 18), Change("", ".", 20, 20, 19, 20))
+            )
+        );
+        var result = await Correct(server, $"  {First}\r\n\r\n{Second}\r\n");
+        Assert.Equal("  Esimene\r\nlause  on siin.\r\n\r\n„Teine“ lause (lause).\r\n", result.CorrectedText);
+    }
+
+    [Fact]
+    public async Task Neighbouring_changes_of_one_place_are_one_suggestion()
+    {
+        using var server = new LoopbackServer(
+            200,
+            Response(Sentence("Aitähh", "Aitäh!", Change("Aitähh", "Aitäh", 0, 6, 0, 5), Change("", "!", 6, 6, 5, 6)))
+        );
+        var result = await Correct(server, "Aitähh");
+        Assert.Equal([new Suggestion("Aitähh", "Aitäh!", "lühike\nlühike")], result.Suggestions);
+        Assert.Equal("Aitäh!", result.CorrectedText);
+    }
+
+    [Fact]
+    public async Task Changes_that_look_the_same_are_left_out()
+    {
+        using var server = new LoopbackServer(
+            200,
+            Response(Sentence("10\u00A0000 so\u0303na", "10 000 sõna", Change("10\u00A0000", "10 000", 0, 6, 0, 6), Change("so\u0303na", "sõna", 7, 12, 7, 11)))
+        );
+        var result = await Correct(server, "10\u00A0000 so\u0303na");
+        Assert.Empty(result.Suggestions);
+        Assert.Equal("10\u00A0000 so\u0303na", result.CorrectedText);
+    }
+
+    [Theory]
+    [InlineData("ostan leiba nüüd siin", "ostan siin", "leiba nüüd", "", 6, 16, 6, 6, "ostan siin")]
+    [InlineData("tere vana.", "tere.", "vana", "", 5, 9, 4, 4, "tere.")]
+    [InlineData("Ta hea.", "Ta on hea.", "", "on", 3, 3, 3, 5, "Ta on hea.")]
+    [InlineData("kas a\\b", "kas a või b", "\\", "või", 5, 6, 6, 9, "kas a või b")]
+    public async Task Spaces_around_added_and_removed_words_stay_right(
+        string original,
+        string corrected,
+        string before,
+        string after,
+        int start,
+        int end,
+        int newStart,
+        int newEnd,
+        string expected
+    )
+    {
+        using var server = new LoopbackServer(
+            200,
+            Response(Sentence(original, corrected, Change(before, after, start, end, newStart, newEnd)))
+        );
+        Assert.Equal(expected, (await Correct(server, original)).CorrectedText);
+    }
+
+    [Fact]
+    public async Task A_sentence_its_changes_do_not_explain_is_shown_whole()
+    {
+        using var server = new LoopbackServer(
+            200,
+            Response(Sentence("This is it.", "See lause on see.", Change("This", "See", 0, 4, 0, 3)))
+        );
+        var result = await Correct(server, "This is it.");
+        Assert.Equal("This is it.", Assert.Single(result.Suggestions).Before);
+        Assert.Equal("See lause on see.", result.CorrectedText);
+    }
+
+    [Fact]
+    public async Task Out_of_order_positions_do_not_crash()
+    {
+        using var server = new LoopbackServer(
+            200,
+            Response(Sentence("a b", "b a", Change("a", "a", 0, 1, 2, 3), Change("b", "b", 2, 3, 0, 1)))
+        );
+        Assert.Equal("b a", (await Correct(server, "a b")).CorrectedText);
+    }
+
+    [Fact]
+    public async Task Merged_lines_are_corrected_one_by_one()
+    {
+        const string List = "Osta:\r\n- leib\r\n- kaks õun\r\nNimi\t25";
+        using var server = new LoopbackServer(
+            200,
+            request =>
+                JsonDocument.Parse(request).RootElement.GetProperty("text").GetString() switch
+                {
+                    List => Response(
+                        Sentence(List, "Osta: leib, kaks õuna.", Change("\r\n- leib\r\n-", "leib,", 5, 16, 6, 11))
+                    ),
+                    "leib" => Response(Sentence("leib", "Leib.", Change("leib", "Leib", 0, 4, 0, 4), Change("", ".", 4, 4, 4, 5))),
+                    "kaks õun" => Response(Sentence("kaks õun", "kaks õuna", Change("õun", "õuna", 5, 8, 5, 9))),
+                    var other => Response(Sentence(other!, other!)),
+                }
+        );
+        var result = await Correct(server, List);
+        Assert.Equal("Osta:\r\n- leib\r\n- kaks õuna\r\nNimi\t25", result.CorrectedText);
+        Assert.Equal([new Suggestion("õun", "õuna", "lühike")], result.Suggestions);
+        Assert.Equal(5, server.Requests.Count); // The whole text, "Osta:", two items and "Nimi", but not "25".
+    }
+
+    [Fact]
+    public async Task Too_many_merged_lines_are_refused()
+    {
+        var list = string.Join("\n", Enumerable.Repeat("rida", TartuNlpCorrector.MaximumFragments + 1));
+        using var server = new LoopbackServer(200, Response(Sentence(list, "rida", Change(list, "rida", 0, list.Length, 0, 4))));
+        var error = await Assert.ThrowsAsync<DetectionException>(() => Correct(server, list));
+        Assert.Equal(DetectionFailure.TooManyLines, error.Failure);
+        Assert.Single(server.Requests);
+    }
+
+    [Theory]
+    [InlineData("Hoopis muu tekst.")]
+    [InlineData("Tere. Puuduv lause.")]
+    public async Task Unmatched_answer_gives_no_corrected_text(string text)
+    {
+        using var server = new LoopbackServer(200, Response(Sentence("Tere.", "Tere!")));
+        Assert.Null((await Correct(server, text)).CorrectedText);
+    }
+
+    [Fact]
+    public async Task Wrong_positions_show_the_whole_sentence()
+    {
+        using var server = new LoopbackServer(
+            200,
+            Response(Sentence("Tere", "Tere.", Change("", ".", 900, 900, -4, 2)))
+        );
+        var result = await Correct(server, "Tere");
+        Assert.Equal(("Tere", "Tere."), (Assert.Single(result.Suggestions).Before, result.Suggestions[0].After));
+        Assert.Equal("Tere.", result.CorrectedText);
+    }
+
+    [Theory]
+    [InlineData(200, "{}", DetectionFailure.InvalidResponse)]
+    [InlineData(200, "null", DetectionFailure.InvalidResponse)]
+    [InlineData(200, "{\"corrections\":null}", DetectionFailure.InvalidResponse)]
+    [InlineData(200, "{\"corrections\":[null]}", DetectionFailure.InvalidResponse)]
+    [InlineData(
+        200,
+        "{\"corrections\":[{\"original\":null,\"corrected\":\"a\",\"changes\":[]}]}",
+        DetectionFailure.InvalidResponse
+    )]
+    [InlineData(413, "", DetectionFailure.SentenceTooLong)]
+    [InlineData(422, "", DetectionFailure.OtherHttpError)]
+    [InlineData(429, "", DetectionFailure.RateLimited)]
+    [InlineData(502, "", DetectionFailure.ServerError)]
+    public async Task Bad_responses_map_to_failures(int status, string body, DetectionFailure expected)
+    {
+        using var server = new LoopbackServer(status, body);
+        var error = await Assert.ThrowsAsync<DetectionException>(() => Correct(server, "Tere"));
+        Assert.Equal(expected, error.Failure);
+    }
+
+    private static async Task<CorrectionResult> Correct(LoopbackServer server, string text)
+    {
+        using var corrector = new TartuNlpCorrector(server.Url, TimeSpan.FromSeconds(5));
+        return await corrector.CorrectAsync(text, CancellationToken.None);
+    }
+
+    private static string Response(params object[] sentences) =>
+        JsonSerializer.Serialize(new { corrections = sentences });
+
+    private static object Sentence(string original, string corrected, params object[] changes) =>
+        new
+        {
+            original,
+            corrected,
+            changes,
+        };
+
+    private static object Change(string original, string corrected, int start, int end, int newStart, int newEnd) =>
+        new
+        {
+            original_text = original,
+            corrected_text = corrected,
+            char_start_original = start,
+            char_end_original = end,
+            char_start_corrected = newStart,
+            char_end_corrected = newEnd,
+            error_type = "other",
+            explanation = new { @short = "lühike", @long = "pikk" },
+        };
+}

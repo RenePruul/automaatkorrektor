@@ -10,6 +10,10 @@ public abstract record CheckState
     public sealed record Blocked(SelectionProblem Problem) : CheckState;
     public sealed record ConsentRequired(ServiceOrigin Origin) : CheckState;
     public sealed record Failed(DetectionFailure Failure) : CheckState;
+    public sealed record CorrectionConsentRequired(LanguageVerdict Value) : CheckState;
+    public sealed record Correcting : CheckState;
+    public sealed record Corrected(CorrectionResult Result) : CheckState;
+    public sealed record CorrectionFailed(DetectionFailure Failure) : CheckState;
 }
 
 /// <summary>
@@ -19,10 +23,14 @@ public abstract record CheckState
 public sealed class LanguageCheckController(
     SettingsStore settings,
     ISelectionReader reader,
-    ILanguageDetector detector
+    ILanguageDetector detector,
+    ICorrector corrector
 ) : INotifyPropertyChanged
 {
     private CancellationTokenSource? _active;
+
+    /// <summary>The checked text, kept only while its result is shown.</summary>
+    private string? _checkedText;
 
     public event PropertyChangedEventHandler? PropertyChanged;
 
@@ -36,17 +44,53 @@ public sealed class LanguageCheckController(
         }
     } = new CheckState.Ready();
 
-    public async Task CheckAsync()
+    /// <summary>Corrections are offered unless the text is known to be in another language.</summary>
+    public bool CanCorrect =>
+        _checkedText is not null && State is CheckState.Verdict { Value: not LanguageVerdict.NotEstonian };
+
+    public Task CheckAsync()
+    {
+        _checkedText = null;
+        return PublishAsync(new CheckState.Checking(), RunAsync, failure => new CheckState.Failed(failure));
+    }
+
+    /// <summary>Sends the checked text to the correction service, if the user has allowed it.</summary>
+    public async Task CorrectAsync()
+    {
+        if (!CanCorrect || State is not CheckState.Verdict { Value: var verdict })
+        {
+            return;
+        }
+
+        if (!settings.Current.AllowCorrections)
+        {
+            State = new CheckState.CorrectionConsentRequired(verdict);
+            return;
+        }
+
+        var text = _checkedText!;
+        await PublishAsync(
+            new CheckState.Correcting(),
+            async cancellation => new CheckState.Corrected(await corrector.CorrectAsync(text, cancellation)),
+            failure => new CheckState.CorrectionFailed(failure)
+        );
+    }
+
+    private async Task PublishAsync(
+        CheckState progress,
+        Func<CancellationToken, Task<CheckState>> run,
+        Func<DetectionFailure, CheckState> failed
+    )
     {
         CancelActive();
         using var cancellation = new CancellationTokenSource();
         _active = cancellation;
-        State = new CheckState.Checking();
+        State = progress;
 
         CheckState result;
         try
         {
-            result = await RunAsync(cancellation.Token);
+            result = await run(cancellation.Token);
         }
         catch (SelectionException error)
         {
@@ -54,7 +98,7 @@ public sealed class LanguageCheckController(
         }
         catch (DetectionException error)
         {
-            result = new CheckState.Failed(error.Failure);
+            result = failed(error.Failure);
         }
         catch (OperationCanceledException)
         {
@@ -68,20 +112,26 @@ public sealed class LanguageCheckController(
         }
     }
 
-    /// <summary>Stops the running check and forgets its result.</summary>
+    /// <summary>Stops the running check and forgets its text and result.</summary>
     public void Dismiss()
     {
         CancelActive();
+        _checkedText = null;
         State = new CheckState.Ready();
     }
 
-    /// <summary>Stores consent. Text is sent only when the user starts another check.</summary>
+    /// <summary>Stores consent. Text is sent only when the user asks again.</summary>
     public void GrantConsent()
     {
         if (State is CheckState.ConsentRequired { Origin: var origin })
         {
             settings.Save(settings.Current with { ConsentedOrigin = origin });
             State = new CheckState.Ready();
+        }
+        else if (State is CheckState.CorrectionConsentRequired { Value: var verdict })
+        {
+            settings.Save(settings.Current with { AllowCorrections = true });
+            State = new CheckState.Verdict(verdict);
         }
     }
 
@@ -102,7 +152,10 @@ public sealed class LanguageCheckController(
             return new CheckState.ConsentRequired(endpoint.ConsentOrigin!);
         }
 
-        return new CheckState.Verdict(await detector.DetectAsync(text, endpoint, cancellation));
+        var verdict = await detector.DetectAsync(text, endpoint, cancellation);
+        cancellation.ThrowIfCancellationRequested();
+        _checkedText = text;
+        return new CheckState.Verdict(verdict);
     }
 
     private void CancelActive()
