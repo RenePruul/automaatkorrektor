@@ -6,7 +6,7 @@ namespace Automaatkorrektor.Core;
 /// <param name="ShowAdvanced">Whether the settings window reveals advanced options.</param>
 /// <param name="ConsentedOrigin">The only remote service that may receive selected text.</param>
 /// <param name="CopyFromGoogleDocs">Whether Google Docs text may be read through the clipboard.</param>
-/// <param name="AllowCorrections">Whether text may be sent to TartuNLP when corrections are requested.</param>
+/// <param name="AllowCorrections">Whether text may be sent to TartuNLP for corrections.</param>
 public sealed record AppSettings(
     ServiceEndpoint Endpoint,
     Shortcut? Shortcut,

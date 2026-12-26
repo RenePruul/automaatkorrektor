@@ -7,7 +7,9 @@ public enum SelectionProblem
     /// <summary>The browser did not track selections yet when the text was selected.</summary>
     ReselectionNeeded,
     TooLong,
+    UnsupportedApplication,
     UnsupportedField,
+    PasswordField,
 
     /// <summary>Copying from Google Docs is turned off in settings.</summary>
     GoogleDocsNotAllowed,
@@ -78,9 +80,11 @@ public sealed class SelectedTextReader(Func<IFocusedElement?> focusedElement, Ti
     private string Read()
     {
         var element = focusedElement();
-        Require(element is { IsSupportedApplication: true }, SelectionProblem.UnsupportedField);
-        Require(!element!.IsElevated, SelectionProblem.ElevatedApplication);
-        Require(!element.IsPassword && element.IsFocusedTextField, SelectionProblem.UnsupportedField);
+        Require(element is not null, SelectionProblem.UnsupportedField);
+        Require(element!.IsSupportedApplication, SelectionProblem.UnsupportedApplication);
+        Require(!element.IsElevated, SelectionProblem.ElevatedApplication);
+        Require(!element.IsPassword, SelectionProblem.PasswordField);
+        Require(element.IsFocusedTextField, SelectionProblem.UnsupportedField);
 
         var range = element.GetSelection();
         Require(range is { IsEmpty: false }, SelectionProblem.NoSelection);

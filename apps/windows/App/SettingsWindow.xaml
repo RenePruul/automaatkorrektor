@@ -35,11 +35,11 @@
 
       <Border Height="1" Margin="0,18" Background="{StaticResource Line}" />
 
-      <CheckBox x:Name="CorrectionsToggle" AutomationProperties.AutomationId="Corrections" Content="Luba parandussoovitused"
+      <CheckBox x:Name="CorrectionsToggle" AutomationProperties.AutomationId="Corrections" Content="Luba teksti parandamine"
                 FontWeight="SemiBold" />
       <TextBlock Style="{StaticResource Caption}" Margin="20,4,0,14"
-                 Text="Kui vajutad „Soovita parandusi“, saadetakse valitud tekst Tartu Ülikooli teenusele api.tartunlp.ai." />
-      <CheckBox x:Name="GoogleDocsToggle" AutomationProperties.AutomationId="GoogleDocs" Content="Luba kontroll Google Docsis"
+                 Text="Kui küsid parandusi, saadetakse valitud tekst Tartu Ülikooli teenusele api.tartunlp.ai. Ilma loata parandada ei saa." />
+      <CheckBox x:Name="GoogleDocsToggle" AutomationProperties.AutomationId="GoogleDocs" Content="Luba kasutamine Google Docsis"
                 FontWeight="SemiBold" />
       <TextBlock Style="{StaticResource Caption}" Margin="20,4,0,0"
                  Text="Valitud tekst loetakse lõikelaua kaudu ja varasem sisu taastatakse. Tekst võib jääda Windowsi lõikelaua ajalukku." />
