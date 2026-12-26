@@ -124,6 +124,12 @@ public sealed class LanguageCheckController(
     /// <summary>Reads the selected text and asks for corrections, or for consent when it is missing.</summary>
     public Task CheckAsync()
     {
+        // A replacement cannot be stopped half way, and a new read would use the same clipboard and keys.
+        if (State is CheckState.Applying)
+        {
+            return Task.CompletedTask;
+        }
+
         _otherLanguageText = null;
         return PublishAsync(new CheckState.Checking(), RunAsync);
     }

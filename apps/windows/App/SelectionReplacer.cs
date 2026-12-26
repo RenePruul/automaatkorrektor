@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Windows.Automation;
 using System.Windows.Automation.Text;
 using Automaatkorrektor.Core;
@@ -6,8 +7,8 @@ namespace Automaatkorrektor.App;
 
 /// <summary>
 /// Puts corrections into the selected text after reading it again. Plain text editors get the
-/// whole selection in one step, so that one undo restores it. Browsers get each changed word
-/// separately, so that the formatting of the rest stays. Google Docs gets the whole selection.
+/// whole selection in one step, so that one undo restores it. Browsers and Google Docs get each
+/// changed word separately, so that the formatting of the rest stays.
 /// </summary>
 internal sealed class SelectionReplacer(
     ISelectionReader reader,
@@ -45,18 +46,78 @@ internal sealed class SelectionReplacer(
         await Task.Run(
             () =>
             {
-                if (isGoogleDocs)
+                try
                 {
-                    paster.Paste(window, [new PasteStep(null, corrected)]);
+                    if (isGoogleDocs)
+                    {
+                        paster.Paste(window, KeyboardSteps(expectedText, changes));
+                    }
+                    else
+                    {
+                        ReplaceInField(window, expectedText, changes, corrected);
+                    }
                 }
-                else
+                catch (Exception error) when (error is not SelectionException)
                 {
-                    ReplaceInField(window, expectedText, changes, corrected);
+                    // UI Automation fails in many ways when the page changes; nothing has been pasted then.
+                    throw new SelectionException(SelectionProblem.Unavailable);
                 }
             },
             CancellationToken.None
         );
     }
+
+    /// <summary>
+    /// Selects each change with the arrow keys, counting from the start of the selection, and checks
+    /// what was selected by copying it. For editors that do not show their text to other programs.
+    /// Counting from the start matters: a copied selection may end with a line break that the caret
+    /// cannot move past.
+    /// </summary>
+    private List<PasteStep> KeyboardSteps(string expectedText, IReadOnlyList<TextChange> changes)
+    {
+        const ushort Left = 0x25;
+        const ushort Right = 0x27;
+        int? caret = null; // In key presses from the start of the selection, in the text as it is now.
+        var shift = 0; // How much the changes made so far moved the text after them.
+        return
+        [
+            .. changes
+                .OrderBy(change => change.Start)
+                .Select(change => new PasteStep(
+                    () =>
+                    {
+                        if (caret is null)
+                        {
+                            ClipboardPaster.PressArrow(Left, 1, withShift: false); // To the start of the selection.
+                            caret = 0;
+                        }
+
+                        var wanted = expectedText.Substring(change.Start, change.Length);
+                        var start = Presses(expectedText[..change.Start]) + shift;
+                        var length = Presses(wanted);
+                        if (start < caret)
+                        {
+                            throw new SelectionException(SelectionProblem.CannotReplace);
+                        }
+
+                        ClipboardPaster.PressArrow(Right, start - caret.Value, withShift: false);
+                        ClipboardPaster.PressArrow(Right, length, withShift: true);
+                        if (paster.CopySelection() != wanted.Replace("\r\n", "\n"))
+                        {
+                            throw new SelectionException(SelectionProblem.CannotReplace);
+                        }
+
+                        var inserted = Presses(change.Text);
+                        caret = start + inserted;
+                        shift += inserted - length;
+                    },
+                    change.Text
+                )),
+        ];
+    }
+
+    /// <summary>How many arrow key presses move over the text: one per character as the user sees it.</summary>
+    private static int Presses(string text) => new StringInfo(text).LengthInTextElements;
 
     private void ReplaceInField(IntPtr window, string expectedText, IReadOnlyList<TextChange> changes, string corrected)
     {
@@ -87,9 +148,10 @@ internal sealed class SelectionReplacer(
             throw new SelectionException(SelectionProblem.TextChanged);
         }
 
+        // Without exact ranges, pasting the whole selection would lose its formatting.
         var ranges = Locate(read.Pieces, expectedText, changes);
         var steps = ranges is null
-            ? [new PasteStep(null, corrected)]
+            ? KeyboardSteps(expectedText, changes)
             : changes
                 .Zip(ranges)
                 .OrderByDescending(pair => pair.First.Start) // Later changes first keep earlier positions valid.

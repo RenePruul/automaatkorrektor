@@ -18,9 +18,12 @@ internal sealed class ClipboardPaster : IDisposable
 {
     private const uint UnicodeText = 13;
     private static readonly TimeSpan PasteTimeout = TimeSpan.FromSeconds(2);
+    private static readonly TimeSpan CopyTimeout = TimeSpan.FromSeconds(2);
     private static readonly int[] ModifierKeys = [0x10, 0x11, 0x12, 0x5B, 0x5C];
     private readonly HwndSource _window;
     private readonly ManualResetEventSlim _rendered = new();
+    private uint _targetProcess;
+    private bool _renderedForOther;
     private readonly object _gate = new();
     private string? _pending;
 
@@ -39,6 +42,12 @@ internal sealed class ClipboardPaster : IDisposable
     {
         WaitForModifierRelease();
         var owner = Handle;
+        _ = NativeMethods.GetWindowThreadProcessId(target, out var targetProcess);
+        lock (_gate)
+        {
+            _targetProcess = targetProcess;
+        }
+
         var previous = ClipboardSnapshot.Take(owner) ?? throw new SelectionException(SelectionProblem.Unavailable);
         var done = 0;
         try
@@ -59,19 +68,8 @@ internal sealed class ClipboardPaster : IDisposable
                 else
                 {
                     Offer(owner, step.Text);
-
-                    // A clipboard tool may take the text first; then the paste cannot be seen.
-                    var isTaken = _rendered.IsSet;
-                    _rendered.Reset();
                     Press([new(0x11, false), new(0x56, false), new(0x56, true), new(0x11, true)]);
-                    if (isTaken)
-                    {
-                        Thread.Sleep(400);
-                    }
-                    else if (!_rendered.Wait(PasteTimeout))
-                    {
-                        throw new SelectionException(SelectionProblem.Unavailable);
-                    }
+                    WaitForPaste();
 
                     Thread.Sleep(60); // The window inserts the text after reading it.
                 }
@@ -94,7 +92,107 @@ internal sealed class ClipboardPaster : IDisposable
                 _pending = null;
             }
 
-            previous.Restore(owner, NativeMethods.GetClipboardSequenceNumber());
+            RestoreClipboard(previous, owner);
+        }
+    }
+
+    /// <summary>
+    /// Copies the selection of the active window during <see cref="Paste"/>, for checking what a step selected.
+    /// Line breaks are returned as "\n".
+    /// </summary>
+    public string? CopySelection()
+    {
+        var sequence = NativeMethods.GetClipboardSequenceNumber();
+        Press([new(0x11, false), new(0x43, false), new(0x43, true), new(0x11, true)]);
+        var deadline = DateTime.UtcNow + CopyTimeout;
+        while (NativeMethods.GetClipboardSequenceNumber() == sequence)
+        {
+            if (DateTime.UtcNow >= deadline)
+            {
+                return null;
+            }
+
+            Thread.Sleep(10);
+        }
+
+        // The browser fills the clipboard in several steps; wait until it has settled.
+        uint copied;
+        do
+        {
+            copied = NativeMethods.GetClipboardSequenceNumber();
+            Thread.Sleep(40);
+        } while (NativeMethods.GetClipboardSequenceNumber() != copied && DateTime.UtcNow < deadline);
+
+        return ClipboardSnapshot.ReadText(Handle)?.Replace("\r\n", "\n");
+    }
+
+    /// <summary>Presses a navigation key a number of times, optionally with Shift held down.</summary>
+    public static void PressArrow(ushort key, int count, bool withShift)
+    {
+        if (count <= 0)
+        {
+            return;
+        }
+
+        var keys = new List<NativeMethods.KeyboardInput>();
+        if (withShift)
+        {
+            keys.Add(new(0x10, false));
+        }
+
+        for (var i = 0; i < count; i++)
+        {
+            keys.Add(new(key, false, isExtended: true));
+            keys.Add(new(key, true, isExtended: true));
+        }
+
+        if (withShift)
+        {
+            keys.Add(new(0x10, true));
+        }
+
+        Press([.. keys]);
+    }
+
+    /// <summary>
+    /// Waits until the target window has read the pasted text. When another program asks for it
+    /// first, the target's own read can no longer be seen, so a fixed time is waited instead.
+    /// </summary>
+    private void WaitForPaste()
+    {
+        var deadline = DateTime.UtcNow + PasteTimeout;
+        while (!_rendered.Wait(25))
+        {
+            bool isTakenByOther;
+            lock (_gate)
+            {
+                isTakenByOther = _renderedForOther;
+            }
+
+            if (isTakenByOther)
+            {
+                Thread.Sleep(400);
+                return;
+            }
+
+            if (DateTime.UtcNow >= deadline)
+            {
+                throw new SelectionException(SelectionProblem.Unavailable);
+            }
+        }
+    }
+
+    /// <summary>Puts the user's clipboard back, retrying while another program has it open.</summary>
+    private static void RestoreClipboard(ClipboardSnapshot previous, IntPtr owner)
+    {
+        for (var attempt = 0; attempt < 10; attempt++)
+        {
+            if (previous.Restore(owner, NativeMethods.GetClipboardSequenceNumber()))
+            {
+                return;
+            }
+
+            Thread.Sleep(100);
         }
     }
 
@@ -110,6 +208,7 @@ internal sealed class ClipboardPaster : IDisposable
         lock (_gate)
         {
             _pending = text;
+            _renderedForOther = false;
             _rendered.Reset();
         }
 
@@ -184,9 +283,26 @@ internal sealed class ClipboardPaster : IDisposable
             // An empty string keeps the promise when nothing is pending any more.
             var bytes = Encoding.Unicode.GetBytes((_pending ?? string.Empty) + "\0");
             ClipboardSnapshot.Write(UnicodeText, bytes);
-            if (_pending is not null)
+            if (_pending is null)
+            {
+                return;
+            }
+
+            // Only a read by the target window shows that the paste happened, not one by a clipboard tool.
+            var reader = NativeMethods.GetOpenClipboardWindow();
+            var readerProcess = 0u;
+            if (reader != IntPtr.Zero)
+            {
+                _ = NativeMethods.GetWindowThreadProcessId(reader, out readerProcess);
+            }
+
+            if (reader == IntPtr.Zero || readerProcess == _targetProcess)
             {
                 _rendered.Set();
+            }
+            else
+            {
+                _renderedForOther = true;
             }
         }
     }

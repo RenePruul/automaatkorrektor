@@ -26,6 +26,14 @@ public sealed class PersonalDictionary : IEquatable<PersonalDictionary>
 
     public PersonalDictionary Without(string word) => new(_words.Where(item => Comparer.Compare(item, word) != 0));
 
+    /// <summary>Makes the changes from <paramref name="before"/> to <paramref name="after"/> in this dictionary.</summary>
+    public PersonalDictionary WithChanges(PersonalDictionary before, PersonalDictionary after)
+    {
+        var removed = before._words.Where(word => !after.Contains(word)).ToHashSet(Comparer);
+        var added = after._words.Where(word => !before.Contains(word));
+        return new(_words.Where(word => !removed.Contains(word)).Concat(added));
+    }
+
     public static bool IsValid(string word) =>
         word.Length is > 0 and <= MaximumWordLength && !word.Any(char.IsWhiteSpace) && word.Any(char.IsLetter);
 

@@ -13,7 +13,10 @@ internal sealed record SelectionPiece(TextPatternRange Range, int Offset, int Le
 /// </summary>
 internal sealed class SelectionPieces
 {
-    private const int MaximumParagraphs = 2000;
+    private const int MaximumParagraphs = 500;
+
+    /// <summary>Reading must stay well inside the time the reader waits for the text.</summary>
+    private static readonly TimeSpan ParagraphTime = TimeSpan.FromMilliseconds(600);
 
     private SelectionPieces(string text, IReadOnlyList<SelectionPiece> pieces)
     {
@@ -34,6 +37,7 @@ internal sealed class SelectionPieces
             return whole;
         }
 
+        var clock = System.Diagnostics.Stopwatch.StartNew();
         var ranges = new List<TextPatternRange>();
         var texts = new List<string>();
         var cursor = selection.Clone();
@@ -56,6 +60,11 @@ internal sealed class SelectionPieces
 
             ranges.Add(piece);
             texts.Add(piece.GetText(-1));
+            if (clock.Elapsed > ParagraphTime)
+            {
+                return whole;
+            }
+
             if (
                 isLast
                 || cursor.Move(TextUnit.Paragraph, 1) == 0

@@ -94,6 +94,11 @@ public sealed record Presentation(string Title, string Detail, Tone Tone)
                 "Kontrolli teksti. Tehtud parandused saab tagasi võtta, kui vajutad rakenduses Ctrl + Z.",
                 Tone.Failure
             ),
+            SelectionProblem.CannotReplace => new(
+                "Parandusi ei saanud teksti panna",
+                "Teksti ei muudetud. Kopeeri parandatud tekst ja kleebi see ise.",
+                Tone.Failure
+            ),
             SelectionProblem.TextChanged => new(
                 "Tekst on muutunud",
                 "Valitud tekst muutus pärast kontrolli. Teksti ei muudetud. Vali tekst uuesti ja proovi veel kord.",

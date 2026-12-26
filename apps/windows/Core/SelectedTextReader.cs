@@ -21,6 +21,9 @@ public enum SelectionProblem
 
     /// <summary>Only some corrections were made before something went wrong.</summary>
     PartlyChanged,
+
+    /// <summary>The words to correct could not be selected exactly; nothing was changed.</summary>
+    CannotReplace,
     Unavailable,
 }
 

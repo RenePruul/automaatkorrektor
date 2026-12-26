@@ -31,12 +31,15 @@ public partial class SettingsWindow : Window
         CorrectionsToggle.IsChecked = current.AllowCorrections;
         GoogleDocsToggle.IsChecked = current.CopyFromGoogleDocs;
         AdvancedToggle.IsChecked = current.ShowAdvanced;
-        _words = current.Dictionary;
+        _loadedWords = _words = current.Dictionary;
         RefreshWords();
         RefreshService();
     }
 
     private PersonalDictionary _words = PersonalDictionary.Empty;
+
+    /// <summary>The dictionary when the window opened; words may be added elsewhere meanwhile.</summary>
+    private PersonalDictionary _loadedWords = PersonalDictionary.Empty;
 
     private void RefreshWords()
     {
@@ -230,7 +233,7 @@ public partial class SettingsWindow : Window
             ShowAdvanced = AdvancedToggle.IsChecked == true,
             CopyFromGoogleDocs = GoogleDocsToggle.IsChecked == true,
             AllowCorrections = CorrectionsToggle.IsChecked == true,
-            PersonalWords = _words,
+            PersonalWords = _settings.Current.Dictionary.WithChanges(_loadedWords, _words),
         };
         if (TrySave(updated))
         {

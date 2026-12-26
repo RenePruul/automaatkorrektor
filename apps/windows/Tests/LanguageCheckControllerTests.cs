@@ -302,6 +302,25 @@ public sealed class LanguageCheckControllerTests : IDisposable
     }
 
     [Fact]
+    public async Task A_new_check_waits_until_the_replacement_is_done()
+    {
+        Allow();
+        _corrector.Next = Three;
+        await _controller.CheckAsync();
+        _replacer.Pending = new TaskCompletionSource();
+        var applying = _controller.ApplyAsync();
+        var reads = _reader.Reads;
+
+        await _controller.CheckAsync();
+        Assert.Equal(reads, _reader.Reads);
+        Assert.Equal(new CheckState.Applying(), _controller.State);
+
+        _replacer.Pending.SetResult();
+        await applying;
+        Assert.Equal(new CheckState.Applied(1), _controller.State);
+    }
+
+    [Fact]
     public async Task Nothing_is_applied_without_suggestions()
     {
         Allow();
@@ -369,11 +388,12 @@ public sealed class LanguageCheckControllerTests : IDisposable
         public string? Expected { get; private set; }
         public IReadOnlyList<TextChange>? Changes { get; private set; }
         public SelectionProblem? Problem { get; set; }
+        public TaskCompletionSource? Pending { get; set; }
 
         public Task ReplaceAsync(string expectedText, IReadOnlyList<TextChange> changes, CancellationToken cancellation)
         {
             (Expected, Changes) = (expectedText, changes);
-            return Problem is { } problem ? throw new SelectionException(problem) : Task.CompletedTask;
+            return Problem is { } problem ? throw new SelectionException(problem) : Pending?.Task ?? Task.CompletedTask;
         }
     }
 }
