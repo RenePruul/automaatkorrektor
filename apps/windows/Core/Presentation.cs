@@ -87,6 +87,11 @@ public sealed record Presentation(string Title, string Detail, Tone Tone)
                 "Rakendus ei vastanud. Proovi uuesti.",
                 Tone.Failure
             ),
+            SelectionProblem.PasswordField => new(
+                "Paroolivälja ei loeta",
+                "Turvalisuse huvides paroole ei loeta ega saadeta.",
+                Tone.Caution
+            ),
             SelectionProblem.UnsupportedApplication => new(
                 "Selles rakenduses ei saa parandada",
                 "Seda rakendust praegu ei toetata.",
@@ -94,7 +99,7 @@ public sealed record Presentation(string Title, string Detail, Tone Tone)
             ),
             _ => new(
                 "Tekstivälja ei toetata",
-                "Parandada saab ainult muudetavat teksti. Paroolivälju ei loeta.",
+                "Parandada saab ainult muudetavat teksti.",
                 Tone.Caution
             ),
         };

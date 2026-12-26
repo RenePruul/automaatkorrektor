@@ -17,7 +17,7 @@ public class SelectedTextReaderTests
         {
             { new() { IsSupportedApplication = false }, SelectionProblem.UnsupportedApplication },
             { new() { IsElevated = true }, SelectionProblem.ElevatedApplication },
-            { new() { IsPassword = true }, SelectionProblem.UnsupportedField },
+            { new() { IsPassword = true }, SelectionProblem.PasswordField },
             { new() { IsFocusedTextField = false }, SelectionProblem.UnsupportedField },
             { new() { HasSingleSelection = false }, SelectionProblem.NoSelection },
             { new() { IsEmpty = true }, SelectionProblem.NoSelection },
