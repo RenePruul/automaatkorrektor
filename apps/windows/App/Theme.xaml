@@ -11,6 +11,7 @@
   <SolidColorBrush x:Key="Success" Color="#51C878" />
   <SolidColorBrush x:Key="Caution" Color="#F6B94E" />
   <SolidColorBrush x:Key="Failure" Color="#FF7B7B" />
+  <SolidColorBrush x:Key="Wording" Color="#C9A2FF" />
   <FontFamily x:Key="Icons">Segoe Fluent Icons, Segoe MDL2 Assets</FontFamily>
 
   <Style x:Key="BaseButton" TargetType="Button">
@@ -51,6 +52,12 @@
     <Setter Property="BorderThickness" Value="0,1,0,0" />
     <Setter Property="Padding" Value="15,10" />
     <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+    <Setter Property="Focusable" Value="False" />
+  </Style>
+
+  <Style x:Key="SmallButton" TargetType="Button" BasedOn="{StaticResource BaseButton}">
+    <Setter Property="Padding" Value="8,2" />
+    <Setter Property="FontSize" Value="12" />
     <Setter Property="Focusable" Value="False" />
   </Style>
 

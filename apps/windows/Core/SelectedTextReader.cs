@@ -15,6 +15,15 @@ public enum SelectionProblem
     GoogleDocsNotAllowed,
     ElevatedApplication,
     FocusChanged,
+
+    /// <summary>The selected text is no longer the text that was checked.</summary>
+    TextChanged,
+
+    /// <summary>Only some corrections were made before something went wrong.</summary>
+    PartlyChanged,
+
+    /// <summary>The words to correct could not be selected exactly; nothing was changed.</summary>
+    CannotReplace,
     Unavailable,
 }
 
@@ -26,6 +35,17 @@ public sealed class SelectionException(SelectionProblem problem) : Exception(pro
 public interface ISelectionReader
 {
     Task<string> ReadAsync(CancellationToken cancellation);
+}
+
+/// <summary>Puts corrections into the application that holds the selected text.</summary>
+public interface ITextReplacer
+{
+    /// <summary>
+    /// Makes <paramref name="changes"/>, positioned in <paramref name="expectedText"/>, after
+    /// checking that exactly that text is still selected.
+    /// </summary>
+    /// <exception cref="SelectionException">Nothing was changed, or the text changed meanwhile.</exception>
+    Task ReplaceAsync(string expectedText, IReadOnlyList<TextChange> changes, CancellationToken cancellation);
 }
 
 public interface IFocusedElement

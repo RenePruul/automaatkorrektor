@@ -14,6 +14,8 @@ public abstract record CheckState
     public sealed record OtherLanguage : CheckState;
     public sealed record Correcting : CheckState;
     public sealed record Corrected(CorrectionResult Result) : CheckState;
+    public sealed record Applying : CheckState;
+    public sealed record Applied(int Changes) : CheckState;
     public sealed record CorrectionFailed(DetectionFailure Failure) : CheckState;
 }
 
@@ -21,13 +23,18 @@ public abstract record CheckState
 /// Corrects the selected text on request and exposes the state shown to the user. Only the newest request
 /// may publish a result. Call it from one thread.
 /// </summary>
+/// <summary>A suggestion that is still shown, with its number in the correction result.</summary>
+public sealed record ShownSuggestion(int Index, Suggestion Suggestion);
+
 public sealed class LanguageCheckController(
     SettingsStore settings,
     ISelectionReader reader,
     ILanguageDetector detector,
-    ICorrector corrector
+    ICorrector corrector,
+    ITextReplacer replacer
 ) : INotifyPropertyChanged
 {
+    private readonly HashSet<int> _dismissed = [];
     private CancellationTokenSource? _active;
 
     /// <summary>Text in another language, kept only while the user may still ask to correct it.</summary>
@@ -41,13 +48,88 @@ public sealed class LanguageCheckController(
         private set
         {
             field = value;
+            _dismissed.Clear();
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(State)));
         }
     } = new CheckState.Ready();
 
+    /// <summary>The suggestions not dismissed and not about a word of the personal dictionary.</summary>
+    public IReadOnlyList<ShownSuggestion> Suggestions =>
+        State is CheckState.Corrected { Result.Suggestions: var suggestions }
+            ? [
+                .. suggestions
+                    .Select((suggestion, index) => new ShownSuggestion(index, suggestion))
+                    .Where(shown =>
+                        !_dismissed.Contains(shown.Index)
+                        && !(
+                            shown.Suggestion.Kind == SuggestionKind.Spelling
+                            && shown.Suggestion.Word.Length > 0
+                            && settings.Current.Dictionary.Contains(shown.Suggestion.Word)
+                        )
+                    ),
+            ]
+            : [];
+
+    /// <summary>The checked text with the shown suggestions applied, or null when unknown.</summary>
+    public string? CorrectedText =>
+        State is CheckState.Corrected { Result: var result } ? result.CorrectedWith(AcceptedIndexes()) : null;
+
+    /// <summary>Whether the shown suggestions can be put into the text.</summary>
+    public bool CanApply => Suggestions.Count > 0 && CorrectedText is not null;
+
+    public void DismissSuggestion(int index)
+    {
+        if (_dismissed.Add(index))
+        {
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Suggestions)));
+        }
+    }
+
+    /// <exception cref="IOException">The dictionary could not be saved.</exception>
+    /// <exception cref="UnauthorizedAccessException">As above.</exception>
+    public void AddToDictionary(int index)
+    {
+        if (Suggestions.FirstOrDefault(shown => shown.Index == index) is not { Suggestion.IsSingleWord: true } shown)
+        {
+            return;
+        }
+
+        settings.Save(settings.Current with { PersonalWords = settings.Current.Dictionary.With(shown.Suggestion.Word) });
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Suggestions)));
+    }
+
+    /// <summary>Puts the shown suggestions into the application, if the text has not changed.</summary>
+    public Task ApplyAsync()
+    {
+        if (
+            State is not CheckState.Corrected { Result: var result }
+            || result.ChangesFor(AcceptedIndexes()) is not { Count: > 0 } changes
+        )
+        {
+            return Task.CompletedTask;
+        }
+
+        return PublishAsync(
+            new CheckState.Applying(),
+            async cancellation =>
+            {
+                await replacer.ReplaceAsync(result.Original, changes, cancellation);
+                return new CheckState.Applied(changes.Count);
+            }
+        );
+    }
+
+    private List<int> AcceptedIndexes() => [.. Suggestions.Select(shown => shown.Index)];
+
     /// <summary>Reads the selected text and asks for corrections, or for consent when it is missing.</summary>
     public Task CheckAsync()
     {
+        // A replacement cannot be stopped half way, and a new read would use the same clipboard and keys.
+        if (State is CheckState.Applying)
+        {
+            return Task.CompletedTask;
+        }
+
         _otherLanguageText = null;
         return PublishAsync(new CheckState.Checking(), RunAsync);
     }

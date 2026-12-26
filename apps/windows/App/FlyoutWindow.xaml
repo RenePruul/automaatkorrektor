@@ -43,20 +43,39 @@
           <ItemsControl x:Name="Suggestions" AutomationProperties.AutomationId="Suggestions" Focusable="False">
             <ItemsControl.ItemTemplate>
               <DataTemplate>
-                <StackPanel Margin="0,0,8,12">
-                  <TextBlock TextWrapping="Wrap">
-                    <Run Text="{Binding Before, Mode=OneWay}" Foreground="{StaticResource Failure}" TextDecorations="Strikethrough" />
-                    <Run Text="→" Foreground="{StaticResource Muted}" />
-                    <Run Text="{Binding After, Mode=OneWay}" Foreground="{StaticResource Success}" FontWeight="SemiBold" />
-                  </TextBlock>
-                  <TextBlock Style="{StaticResource Caption}" Margin="0,2,0,0" Text="{Binding Explanation}" />
-                </StackPanel>
+                <Grid Margin="0,0,8,12" AutomationProperties.Name="{Binding Description}">
+                  <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="3" />
+                    <ColumnDefinition />
+                  </Grid.ColumnDefinitions>
+                  <Rectangle Fill="{Binding KindBrush}" />
+                  <StackPanel Grid.Column="1" Margin="10,0,0,0">
+                    <TextBlock Style="{StaticResource Caption}" Foreground="{Binding KindBrush}" Text="{Binding KindName}" />
+                    <TextBlock TextWrapping="Wrap" Margin="0,1,0,0">
+                      <Run Text="{Binding Before, Mode=OneWay}" Foreground="{StaticResource Failure}" TextDecorations="Strikethrough" />
+                      <Run Text="→" Foreground="{StaticResource Muted}" />
+                      <Run Text="{Binding After, Mode=OneWay}" Foreground="{StaticResource Success}" FontWeight="SemiBold" />
+                    </TextBlock>
+                    <TextBlock Style="{StaticResource Caption}" Margin="0,2,0,0" Text="{Binding Explanation}" />
+                    <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
+                      <Button Style="{StaticResource SmallButton}" Content="Jäta vahele" Tag="{Binding Index}"
+                              AutomationProperties.AutomationId="Dismiss" Click="OnDismissSuggestion" />
+                      <Button Style="{StaticResource SmallButton}" Content="Lisa sõnastikku" Tag="{Binding Index}" Margin="6,0,0,0"
+                              AutomationProperties.AutomationId="AddWord" Click="OnAddWord"
+                              Visibility="{Binding WordVisibility}" />
+                    </StackPanel>
+                  </StackPanel>
+                </Grid>
               </DataTemplate>
             </ItemsControl.ItemTemplate>
           </ItemsControl>
         </ScrollViewer>
-        <Button x:Name="CopyButton" Style="{StaticResource PrimaryButton}" AutomationProperties.AutomationId="CopyCorrected"
-                Focusable="False" HorizontalAlignment="Left" Content="Kopeeri parandatud tekst" Click="OnCopyCorrected" />
+        <StackPanel Orientation="Horizontal">
+          <Button x:Name="ApplyButton" Style="{StaticResource PrimaryButton}" AutomationProperties.AutomationId="Apply"
+                  Focusable="False" Content="Paranda tekstis" Click="OnApply" />
+          <Button x:Name="CopyButton" Style="{StaticResource BaseButton}" AutomationProperties.AutomationId="CopyCorrected"
+                  Focusable="False" Margin="8,0,0,0" Content="Kopeeri" Click="OnCopyCorrected" />
+        </StackPanel>
       </StackPanel>
 
       <Button x:Name="CorrectButton" Style="{StaticResource PrimaryButton}" AutomationProperties.AutomationId="Correct"

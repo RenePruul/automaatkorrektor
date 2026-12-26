@@ -30,6 +30,7 @@ public partial class FlyoutWindow : Window
     }
 
     public event Action? CheckRequested;
+    public event Action? ApplyRequested;
     public event Action? SettingsRequested;
     public event Action? QuitRequested;
 
@@ -70,7 +71,8 @@ public partial class FlyoutWindow : Window
     private void Refresh()
     {
         var state = _controller.State;
-        var presentation = Presentation.For(state);
+        var shown = _controller.Suggestions;
+        var presentation = Presentation.For(state, state is CheckState.Corrected ? shown.Count : null);
         StatusTitle.Text = presentation.Title;
         StatusDetail.Text = presentation.Detail;
         (StatusIcon.Text, var brush) = presentation.Tone switch
@@ -85,12 +87,12 @@ public partial class FlyoutWindow : Window
             state is CheckState.ConsentRequired or CheckState.CorrectionConsentRequired
         );
         CorrectButton.Visibility = VisibleWhen(state is CheckState.OtherLanguage);
-        var result = (state as CheckState.Corrected)?.Result;
-        CorrectionPanel.Visibility = VisibleWhen(result is { Suggestions.Count: > 0 });
-        Suggestions.ItemsSource = result?.Suggestions;
-        CopyButton.Visibility = VisibleWhen(result?.CorrectedText is not null);
-        CopyButton.Content = "Kopeeri parandatud tekst";
-        CheckButton.IsEnabled = state is not (CheckState.Checking or CheckState.Correcting);
+        CorrectionPanel.Visibility = VisibleWhen(shown.Count > 0);
+        Suggestions.ItemsSource = shown.Select(SuggestionRow.For).ToList();
+        ApplyButton.Visibility = VisibleWhen(_controller.CanApply);
+        CopyButton.Visibility = VisibleWhen(_controller.CanApply);
+        CopyButton.Content = "Kopeeri";
+        CheckButton.IsEnabled = state is not (CheckState.Checking or CheckState.Correcting or CheckState.Applying);
         UIElementAutomationPeer
             .CreatePeerForElement(StatusTitle)
             ?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
@@ -107,7 +109,9 @@ public partial class FlyoutWindow : Window
                 is CheckState.OtherLanguage
                     or CheckState.Blocked
                     or CheckState.CorrectionFailed
-                    or CheckState.Corrected { Result.Suggestions.Count: 0 };
+                    or CheckState.Applied
+                    or CheckState.Corrected { Result.Suggestions.Count: 0 }
+                || (_controller.State is CheckState.Corrected && _controller.Suggestions.Count == 0);
         if (isResult && !IsMouseOver)
         {
             _hideTimer.Start();
@@ -129,7 +133,7 @@ public partial class FlyoutWindow : Window
 
     private void OnCopyCorrected(object sender, RoutedEventArgs e)
     {
-        if (_controller.State is not CheckState.Corrected { Result.CorrectedText: { } text })
+        if (_controller.CorrectedText is not { } text)
         {
             return;
         }
@@ -142,6 +146,23 @@ public partial class FlyoutWindow : Window
         catch (ExternalException)
         {
             CopyButton.Content = "Lõikelaud on hõivatud. Proovi uuesti";
+        }
+    }
+
+    private void OnApply(object sender, RoutedEventArgs e) => ApplyRequested?.Invoke();
+
+    private void OnDismissSuggestion(object sender, RoutedEventArgs e) =>
+        _controller.DismissSuggestion((int)((FrameworkElement)sender).Tag);
+
+    private void OnAddWord(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            _controller.AddToDictionary((int)((FrameworkElement)sender).Tag);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            StatusDetail.Text = "Sõna ei saanud sõnastikku salvestada.";
         }
     }
 
@@ -166,5 +187,40 @@ public partial class FlyoutWindow : Window
         }
 
         CheckRequested?.Invoke();
+    }
+}
+
+/// <summary>One suggestion as the flyout shows it.</summary>
+internal sealed record SuggestionRow(
+    int Index,
+    string Before,
+    string After,
+    string Explanation,
+    string KindName,
+    Brush KindBrush,
+    Visibility WordVisibility
+)
+{
+    public string Description => $"{KindName}: {Before} → {After}. {Explanation}";
+
+    public static SuggestionRow For(ShownSuggestion shown)
+    {
+        var suggestion = shown.Suggestion;
+        var (name, brush) = suggestion.Kind switch
+        {
+            SuggestionKind.Spelling => ("Õigekiri", "Failure"),
+            SuggestionKind.Punctuation => ("Kirjavahemärgid", "Caution"),
+            SuggestionKind.Grammar => ("Grammatika", "Accent"),
+            _ => ("Sõnastus", "Wording"),
+        };
+        return new SuggestionRow(
+            shown.Index,
+            suggestion.Before,
+            suggestion.After,
+            suggestion.Explanation,
+            name,
+            (Brush)Application.Current.FindResource(brush),
+            suggestion.IsSingleWord ? Visibility.Visible : Visibility.Collapsed
+        );
     }
 }

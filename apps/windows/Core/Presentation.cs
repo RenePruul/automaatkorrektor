@@ -10,44 +10,56 @@ public enum Tone
 
 public sealed record Presentation(string Title, string Detail, Tone Tone)
 {
-    public static Presentation For(CheckState state) =>
-        state switch
+    /// <param name="shown">How many suggestions are still shown, when it differs from the result.</param>
+    public static Presentation For(CheckState state, int? shown = null) =>
+        (state, shown) switch
         {
-            CheckState.Checking => new("Loen teksti", "Valitud tekst loetakse ja kontrollitakse…", Tone.Progress),
-            CheckState.OtherLanguage => new(
+            (CheckState.Checking, _) => new("Loen teksti", "Valitud tekst loetakse ja kontrollitakse…", Tone.Progress),
+            (CheckState.OtherLanguage, _) => new(
                 "Tekst ei ole eesti keeles",
                 "Korrektor parandab eestikeelset teksti ja võib muu keele eesti keelde tõlkida.",
                 Tone.Caution
             ),
-            CheckState.Blocked { Problem: var problem } => ForProblem(problem),
-            CheckState.ConsentRequired { Origin: var origin } => new(
+            (CheckState.Blocked { Problem: var problem }, _) => ForProblem(problem),
+            (CheckState.ConsentRequired { Origin: var origin }, _) => new(
                 "Kaugteenus vajab luba",
                 $"Valitud teksti saatmiseks teenusele {origin.Display} on vaja sinu nõusolekut.",
                 Tone.Caution
             ),
-            CheckState.CorrectionConsentRequired => new(
+            (CheckState.CorrectionConsentRequired, _) => new(
                 "Korrektor vajab luba",
                 "Paranduste saamiseks saadetakse valitud tekst Tartu Ülikooli teenusele api.tartunlp.ai.",
                 Tone.Caution
             ),
-            CheckState.Correcting => new("Otsin parandusi", "Pikema teksti puhul võtab see kauem aega…", Tone.Progress),
-            CheckState.Corrected { Result.Suggestions.Count: 0 } => new(
+            (CheckState.Correcting, _) => new("Otsin parandusi", "Pikema teksti puhul võtab see kauem aega…", Tone.Progress),
+            (CheckState.Applying, _) => new("Parandan teksti", "Parandused lisatakse valitud teksti…", Tone.Progress),
+            (CheckState.Applied, _) => new(
+                "Tekst on parandatud",
+                "Tagasi võtmiseks vajuta rakenduses Ctrl + Z.",
+                Tone.Success
+            ),
+            (CheckState.Corrected { Result.Suggestions.Count: > 0 }, 0) => new(
+                "Kõik soovitused on läbi vaadatud",
+                "Teksti ei muudetud.",
+                Tone.Success
+            ),
+            (CheckState.Corrected { Result.Suggestions.Count: 0 }, _) => new(
                 "Parandusi ei leitud",
                 "Korrektoril ei ole sellele tekstile soovitusi.",
                 Tone.Success
             ),
-            CheckState.Corrected { Result.Suggestions.Count: var count } => new(
-                count == 1 ? "1 parandussoovitus" : $"{count} parandussoovitust",
+            (CheckState.Corrected { Result.Suggestions.Count: var total }, var visible) => new(
+                (visible ?? total) == 1 ? "1 parandussoovitus" : $"{visible ?? total} parandussoovitust",
                 "Korrektor võib eksida. Vaata soovitused enne kasutamist üle.",
                 Tone.Caution
             ),
-            CheckState.CorrectionFailed { Failure: var failure } => ForCorrectionFailure(failure),
+            (CheckState.CorrectionFailed { Failure: var failure }, _) => ForCorrectionFailure(failure),
             _ => new(
                 "Automaatkorrektor on valmis",
                 """
                 1. Vali tekst, mida soovid parandada.
                 2. Vajuta kiirklahvi või „Paranda valitud tekst“.
-                3. Vaata soovitused üle ja kopeeri parandatud tekst.
+                3. Vaata soovitused üle ja vajuta „Paranda tekstis“.
                 """,
                 Tone.Success
             ),
@@ -75,6 +87,21 @@ public sealed record Presentation(string Title, string Detail, Tone Tone)
             SelectionProblem.ElevatedApplication => new(
                 "Teksti ei saa lugeda",
                 "Rakendus töötab administraatorina. Ava see tavaliste õigustega.",
+                Tone.Caution
+            ),
+            SelectionProblem.PartlyChanged => new(
+                "Osa parandusi jäi tegemata",
+                "Kontrolli teksti. Tehtud parandused saab tagasi võtta, kui vajutad rakenduses Ctrl + Z.",
+                Tone.Failure
+            ),
+            SelectionProblem.CannotReplace => new(
+                "Parandusi ei saanud teksti panna",
+                "Teksti ei muudetud. Kopeeri parandatud tekst ja kleebi see ise.",
+                Tone.Failure
+            ),
+            SelectionProblem.TextChanged => new(
+                "Tekst on muutunud",
+                "Valitud tekst muutus pärast kontrolli. Teksti ei muudetud. Vali tekst uuesti ja proovi veel kord.",
                 Tone.Caution
             ),
             SelectionProblem.FocusChanged => new(

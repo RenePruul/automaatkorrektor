@@ -36,7 +36,7 @@ public class TartuNlpCorrectorTests
         );
         var result = await Correct(server, "Ta ütles et ta tuleb homme koolis.");
         Assert.Equal(
-            [new Suggestion("ütles", "ütles,", "lühike"), new Suggestion("koolis", "kooli", "lühike")],
+            [new Suggestion("ütles", "ütles,", "lühike"), new Suggestion("koolis", "kooli", "lühike", Word: "koolis")],
             result.Suggestions
         );
         Assert.Equal("Ta ütles, et ta tuleb homme kooli.", result.CorrectedText);
@@ -94,7 +94,7 @@ public class TartuNlpCorrectorTests
             Response(Sentence("Aitähh", "Aitäh!", Change("Aitähh", "Aitäh", 0, 6, 0, 5), Change("", "!", 6, 6, 5, 6)))
         );
         var result = await Correct(server, "Aitähh");
-        Assert.Equal([new Suggestion("Aitähh", "Aitäh!", "lühike\nlühike")], result.Suggestions);
+        Assert.Equal([new Suggestion("Aitähh", "Aitäh!", "lühike\nlühike", Word: "Aitähh")], result.Suggestions);
         Assert.Equal("Aitäh!", result.CorrectedText);
     }
 
@@ -175,7 +175,7 @@ public class TartuNlpCorrectorTests
         );
         var result = await Correct(server, List);
         Assert.Equal("Osta:\r\n- leib\r\n- kaks õuna\r\nNimi\t25", result.CorrectedText);
-        Assert.Equal([new Suggestion("õun", "õuna", "lühike")], result.Suggestions);
+        Assert.Equal([new Suggestion("õun", "õuna", "lühike", Word: "õun")], result.Suggestions);
         Assert.Equal(5, server.Requests.Count); // The whole text, "Osta:", two items and "Nimi", but not "25".
     }
 
@@ -231,6 +231,47 @@ public class TartuNlpCorrectorTests
         Assert.Equal(expected, error.Failure);
     }
 
+    [Theory]
+    [InlineData("spelling", SuggestionKind.Spelling)]
+    [InlineData("capitalization", SuggestionKind.Spelling)]
+    [InlineData("missing_punctuation", SuggestionKind.Punctuation)]
+    [InlineData("case_error", SuggestionKind.Grammar)]
+    [InlineData("case_error+spelling", SuggestionKind.Grammar)]
+    [InlineData("word_choice", SuggestionKind.Wording)]
+    [InlineData("tundmatu", SuggestionKind.Wording)]
+    public async Task Error_types_are_grouped(string type, SuggestionKind kind)
+    {
+        using var server = new LoopbackServer(200, Response(Sentence("Tere maa", "Tere ma", Change("maa", "ma", 5, 8, 5, 7, type))));
+        Assert.Equal(kind, Assert.Single((await Correct(server, "Tere maa")).Suggestions).Kind);
+    }
+
+    [Fact]
+    public async Task Only_accepted_suggestions_are_applied_word_by_word()
+    {
+        const string Text = "Ma arvann et se on hea.";
+        using var server = new LoopbackServer(
+            200,
+            Response(
+                Sentence(
+                    Text,
+                    "Ma arvan, et see on hea.",
+                    Change("arvann", "arvan", 3, 9, 3, 8, "spelling"),
+                    Change("", ",", 9, 9, 8, 9, "missing_punctuation"),
+                    Change("se", "see", 13, 15, 13, 16, "spelling")
+                )
+            )
+        );
+        var result = await Correct(server, Text);
+        Assert.Equal(2, result.Suggestions.Count); // The comma belongs to the word before it.
+        Assert.True(result.Suggestions[0].IsSingleWord);
+        Assert.Equal("Ma arvan, et se on hea.", result.CorrectedWith([0]));
+        Assert.Equal("Ma arvann et see on hea.", result.CorrectedWith([1]));
+        Assert.Equal(Text, result.CorrectedWith([]));
+        Assert.Equal([new TextChange(3, 6, "arvan,"), new TextChange(13, 2, "see")], result.ChangesFor([0, 1]));
+        Assert.Equal([new TextChange(13, 2, "see")], result.ChangesFor([1]));
+        Assert.Empty(result.ChangesFor([])!);
+    }
+
     private static async Task<CorrectionResult> Correct(LoopbackServer server, string text)
     {
         using var corrector = new TartuNlpCorrector(server.Url, TimeSpan.FromSeconds(5));
@@ -248,7 +289,15 @@ public class TartuNlpCorrectorTests
             changes,
         };
 
-    private static object Change(string original, string corrected, int start, int end, int newStart, int newEnd) =>
+    private static object Change(
+        string original,
+        string corrected,
+        int start,
+        int end,
+        int newStart,
+        int newEnd,
+        string type = "other"
+    ) =>
         new
         {
             original_text = original,
@@ -257,7 +306,7 @@ public class TartuNlpCorrectorTests
             char_end_original = end,
             char_start_corrected = newStart,
             char_end_corrected = newEnd,
-            error_type = "other",
+            error_type = type,
             explanation = new { @short = "lühike", @long = "pikk" },
         };
 }

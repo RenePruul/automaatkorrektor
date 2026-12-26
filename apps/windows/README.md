@@ -16,12 +16,21 @@ dotnet run --project apps/windows/App
 
 1. Vali tekst Notepadis või mõnel Firefoxi või Chrome'i tekstiväljal, näiteks Gmaili kirjas.
 2. Vajuta **Ctrl + Shift + F9** või klõpsa kella kõrval Automaatkorrektori ikoonil.
-3. Vaata soovitused üle ja kopeeri parandatud tekst.
+3. Vaata soovitused üle. Ebasobiva soovituse jäta vahele; õigesti kirjutatud nime või
+   erisõna saad lisada isiklikku sõnastikku.
+4. Vajuta **Paranda tekstis**. Tagasi saab võtta rakenduses **Ctrl + Z**.
+
+Soovitused on rühmitatud: õigekiri, kirjavahemärgid, grammatika ja sõnastus. Enne teksti
+muutmist kontrollitakse, et valitud tekst on sama, mida kontrolliti. Notepadis asendatakse
+valik korraga, brauseris ainult muutunud sõnad, nii et ülejäänud teksti vormindus jääb alles.
+Brauseris ja Google Docsis pannakse parandus teksti lõikelaua kaudu: lõikelaua sisu
+taastatakse ja parandust ei jäeta Windowsi lõikelaua ajalukku. Isiklikku sõnastikku saab
+muuta valiku **Seaded** all; see on ainult sinu arvutis.
 
 Parandusi pakub Tartu Ülikooli avalik [TartuNLP korrektor](https://api.tartunlp.ai/grammar/docs).
 Valitud tekst saadetakse sinna interneti kaudu ainult siis, kui oled
 selleks loa andnud ja vajutad kiirklahvi või nuppu. Esimesel korral küsib rakendus luba ise.
-Rakendus sinu teksti ise ei muuda: parandatud teksti saab kopeerida.
+Rakendus muudab sinu teksti ainult siis, kui vajutad **Paranda tekstis**. Parandatud teksti saab ka kopeerida.
 
 Vaikimisi kasutatakse kohalikku keeletuvastuse teenust aadressil `http://127.0.0.1:8000`. Teenust
 saab muuta valiku **Seaded → Näita täpsemaid seadeid** all. Teise arvutisse saadetakse

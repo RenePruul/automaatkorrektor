@@ -146,7 +146,7 @@ internal sealed class ClipboardSnapshot
         }
     }
 
-    private static void Write(uint format, byte[] data)
+    internal static void Write(uint format, byte[] data)
     {
         const uint Moveable = 2;
         var handle = NativeMethods.GlobalAlloc(Moveable, (nuint)data.Length);

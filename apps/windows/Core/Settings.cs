@@ -7,15 +7,19 @@ namespace Automaatkorrektor.Core;
 /// <param name="ConsentedOrigin">The only remote service that may receive selected text.</param>
 /// <param name="CopyFromGoogleDocs">Whether Google Docs text may be read through the clipboard.</param>
 /// <param name="AllowCorrections">Whether text may be sent to TartuNLP for corrections.</param>
+/// <param name="PersonalWords">Words that are never shown as spelling mistakes.</param>
 public sealed record AppSettings(
     ServiceEndpoint Endpoint,
     Shortcut? Shortcut,
     bool ShowAdvanced,
     ServiceOrigin? ConsentedOrigin,
     bool CopyFromGoogleDocs = false,
-    bool AllowCorrections = false
+    bool AllowCorrections = false,
+    PersonalDictionary? PersonalWords = null
 )
 {
+    public PersonalDictionary Dictionary => PersonalWords ?? PersonalDictionary.Empty;
+
     public static readonly AppSettings Default = new(ServiceEndpoint.Default, Shortcut.Default, false, null);
 
     public bool MaySendTo(ServiceEndpoint endpoint) =>
@@ -48,6 +52,7 @@ public sealed class SettingsStore
             ConsentedOrigin = settings.ConsentedOrigin?.Display,
             CopyFromGoogleDocs = settings.CopyFromGoogleDocs,
             AllowCorrections = settings.AllowCorrections,
+            PersonalWords = [.. settings.Dictionary.Words],
         };
 
         Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(_path))!);
@@ -90,7 +95,10 @@ public sealed class SettingsStore
             contents.ShowAdvanced,
             ServiceEndpoint.TryParse(contents.ConsentedOrigin, out var consented) ? consented.ConsentOrigin : null,
             contents.CopyFromGoogleDocs,
-            contents.AllowCorrections
+            contents.AllowCorrections,
+            contents.PersonalWords is { } words && new PersonalDictionary(words.OfType<string>()) is { Words.Count: > 0 } dictionary
+                ? dictionary
+                : null
         );
     }
 
@@ -102,5 +110,6 @@ public sealed class SettingsStore
         public string? ConsentedOrigin { get; set; }
         public bool CopyFromGoogleDocs { get; set; }
         public bool AllowCorrections { get; set; }
+        public string?[]? PersonalWords { get; set; }
     }
 }

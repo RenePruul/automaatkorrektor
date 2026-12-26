@@ -23,7 +23,15 @@ public sealed class SettingsStoreTests : IDisposable
     public void Saved_settings_survive_a_restart()
     {
         var endpoint = ServiceEndpoint.Parse("https://keel.example.ee:8443");
-        var saved = new AppSettings(endpoint, null, true, endpoint.ConsentOrigin, CopyFromGoogleDocs: true, AllowCorrections: true);
+        var saved = new AppSettings(
+            endpoint,
+            null,
+            true,
+            endpoint.ConsentOrigin,
+            CopyFromGoogleDocs: true,
+            AllowCorrections: true,
+            PersonalWords: new PersonalDictionary(["Tamm", "ÕS", "e-kiri"])
+        );
         _files.Open().Save(saved);
         Assert.Equal(saved, _files.Open().Current);
     }
@@ -38,6 +46,16 @@ public sealed class SettingsStoreTests : IDisposable
     public void Damaged_values_fall_back_to_defaults(string contents)
     {
         File.WriteAllText(_files.Path, contents);
+        Assert.Equal(AppSettings.Default, _files.Open().Current);
+    }
+
+    [Fact]
+    public void Damaged_dictionary_words_are_left_out()
+    {
+        File.WriteAllText(_files.Path, "{\"PersonalWords\":[\"Tamm\",null,\"\",\"kaks sõna\",\"123\",\"tamm\"]}");
+        Assert.Equal(["Tamm"], _files.Open().Current.Dictionary.Words);
+
+        File.WriteAllText(_files.Path, "{\"PersonalWords\":\"Tamm\"}");
         Assert.Equal(AppSettings.Default, _files.Open().Current);
     }
 
