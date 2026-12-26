@@ -6,6 +6,9 @@ namespace Automaatkorrektor.App;
 internal static class NativeMethods
 {
     public const int WmHotkey = 0x0312;
+    public const int WmRenderFormat = 0x0305;
+    public const int WmRenderAllFormats = 0x0306;
+    public const uint EmReplaceSel = 0x00C2;
     public const int WmMouseActivate = 0x0021;
     public const int MaNoActivate = 3;
     public const int GwlExStyle = -20;
@@ -73,12 +76,26 @@ internal static class NativeMethods
     [DllImport("user32.dll")]
     public static extern short GetAsyncKeyState(int virtualKey);
 
+    [DllImport("user32.dll")]
+    public static extern IntPtr GetClipboardOwner();
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    public static extern IntPtr SendMessageTimeout(
+        IntPtr window,
+        uint message,
+        IntPtr wParam,
+        string lParam,
+        uint flags,
+        uint timeout,
+        out IntPtr result
+    );
+
     [DllImport("user32.dll", SetLastError = true)]
     public static extern uint SendInput(uint count, KeyboardInput[] inputs, int size);
 
     /// <summary>INPUT for a keyboard event; the size covers the larger mouse variant.</summary>
     [StructLayout(LayoutKind.Explicit, Size = 40)]
-    public readonly struct KeyboardInput(ushort virtualKey, bool isRelease)
+    public readonly struct KeyboardInput(ushort virtualKey, bool isRelease, bool isExtended = false)
     {
         [FieldOffset(0)]
         private readonly uint _type = 1;
@@ -87,7 +104,7 @@ internal static class NativeMethods
         private readonly ushort _virtualKey = virtualKey;
 
         [FieldOffset(12)]
-        private readonly uint _flags = isRelease ? 2u : 0u;
+        private readonly uint _flags = (isRelease ? 2u : 0u) | (isExtended ? 1u : 0u);
     }
 
     [DllImport("user32.dll", SetLastError = true)]

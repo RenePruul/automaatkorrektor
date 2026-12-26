@@ -6,15 +6,88 @@ using System.Text.RegularExpressions;
 
 namespace Automaatkorrektor.Core;
 
+public enum SuggestionKind
+{
+    Spelling,
+    Punctuation,
+    Grammar,
+    Wording,
+}
+
 /// <param name="Before">The text to change, with a neighbouring word when something is only added.</param>
 /// <param name="After">The same place after the change.</param>
-public sealed record Suggestion(string Before, string After, string Explanation);
+/// <param name="Word">Exactly the original text that changes; empty when something is only added.</param>
+public sealed record Suggestion(
+    string Before,
+    string After,
+    string Explanation,
+    SuggestionKind Kind = SuggestionKind.Wording,
+    string Word = ""
+)
+{
+    /// <summary>A single word that may be added to the personal dictionary.</summary>
+    public bool IsSingleWord =>
+        Kind == SuggestionKind.Spelling
+        && Word.Length > 0
+        && Word.All(c => char.IsLetterOrDigit(c) || c is '-' or '\'' or '’');
+}
 
 /// <param name="CorrectedText">
 /// The original text with exactly the listed suggestions applied, or null when the answer
 /// could not be matched to the original text.
 /// </param>
-public sealed record CorrectionResult(IReadOnlyList<Suggestion> Suggestions, string? CorrectedText);
+public sealed record CorrectionResult(IReadOnlyList<Suggestion> Suggestions, string? CorrectedText)
+{
+    /// <summary>The checked text.</summary>
+    public string Original { get; init; } = string.Empty;
+
+    /// <summary>Applies only the suggestions with the given numbers.</summary>
+    internal Func<IReadOnlyCollection<int>, string?>? Applier { get; init; }
+
+    /// <returns>The original text with only the accepted suggestions, or null when that is unknown.</returns>
+    public string? CorrectedWith(IReadOnlyCollection<int> accepted) =>
+        accepted.Count == Suggestions.Count && accepted.All(index => index >= 0 && index < Suggestions.Count)
+            ? CorrectedText
+            : accepted.Count == 0 && CorrectedText is not null ? Original
+            : Applier?.Invoke(accepted);
+
+    /// <summary>
+    /// The parts of the original text to replace, one per suggestion when possible so that
+    /// the rest of the text, and its formatting, stays untouched.
+    /// </summary>
+    public IReadOnlyList<TextChange>? ChangesFor(IReadOnlyCollection<int> accepted)
+    {
+        if (CorrectedWith(accepted) is not { } corrected)
+        {
+            return null;
+        }
+
+        if (Applier is not null)
+        {
+            var changes = new List<TextChange>();
+            foreach (var index in accepted.Order())
+            {
+                if (Applier([index]) is not { } single)
+                {
+                    changes = null;
+                    break;
+                }
+
+                if (TextChange.Between(Original, single) is { } change)
+                {
+                    changes.Add(change);
+                }
+            }
+
+            if (changes is not null && TextChange.ApplyAll(Original, changes) == corrected)
+            {
+                return changes;
+            }
+        }
+
+        return TextChange.Between(Original, corrected) is { } whole ? [whole] : [];
+    }
+}
 
 public interface ICorrector
 {
@@ -43,7 +116,10 @@ public sealed partial class TartuNlpCorrector(
         var sentences = await RequestAsync(text, cancellation);
         if (Locate(text, sentences) is not { } located)
         {
-            return new CorrectionResult([.. sentences.SelectMany(sentence => Edits(sentence)).Select(Describe)], null);
+            return new CorrectionResult([.. sentences.SelectMany(sentence => Edits(sentence)).Select(Describe)], null)
+            {
+                Original = text,
+            };
         }
 
         // The service reads lines without a full stop, such as lists and tables, as one
@@ -92,7 +168,11 @@ public sealed partial class TartuNlpCorrector(
         }
 
         var ordered = edits.OrderBy(edit => edit.Start).ToList();
-        return new CorrectionResult([.. ordered.Select(Describe)], Apply(text, ordered));
+        return new CorrectionResult([.. ordered.Select(Describe)], Apply(text, ordered))
+        {
+            Original = text,
+            Applier = accepted => Apply(text, [.. accepted.Order().Select(index => ordered[index])]),
+        };
     }
 
     public void Dispose() => _client.Dispose();
@@ -161,7 +241,16 @@ public sealed partial class TartuNlpCorrector(
             var (original, corrected) = (sentence.Original, sentence.Corrected);
             edits =
             [
-                new Edit(original, corrected, 0, original.Length, 0, corrected.Length, "Korrektor sõnastas lause ümber."),
+                new Edit(
+                    original,
+                    corrected,
+                    0,
+                    original.Length,
+                    0,
+                    corrected.Length,
+                    "Korrektor sõnastas lause ümber.",
+                    SuggestionKind.Wording
+                ),
             ];
         }
 
@@ -201,7 +290,16 @@ public sealed partial class TartuNlpCorrector(
                 return null;
             }
 
-            var edit = new Edit(original, corrected, start, end, newStart, newEnd, change.Explanation.Short);
+            var edit = new Edit(
+                original,
+                corrected,
+                start,
+                end,
+                newStart,
+                newEnd,
+                change.Explanation.Short,
+                KindOf(change.ErrorType)
+            );
             if (edits.LastOrDefault() is { } previous && edit.Continues(previous))
             {
                 edits[^1] = previous.JoinedWith(edit);
@@ -238,8 +336,18 @@ public sealed partial class TartuNlpCorrector(
             }
         }
 
-        return new Suggestion(before, after, edit.Explanation);
+        return new Suggestion(before, after, edit.Explanation, edit.Kind, edit.Before);
     }
+
+    /// <summary>Groups the error types of the service; a combined type is named by its first part.</summary>
+    private static SuggestionKind KindOf(string? errorType) =>
+        errorType?.Split('+')[0] switch
+        {
+            "spelling" or "capitalization" or "word_boundary" => SuggestionKind.Spelling,
+            "missing_punctuation" or "extra_punctuation" or "wrong_punctuation" => SuggestionKind.Punctuation,
+            "case_error" or "verb_form" or "word_order" or "missing_word" or "extra_word" => SuggestionKind.Grammar,
+            _ => SuggestionKind.Wording,
+        };
 
     private static bool IsInvisible(string value) =>
         value.All(c => char.IsWhiteSpace(c) || char.GetUnicodeCategory(c) == UnicodeCategory.Format);
@@ -324,6 +432,7 @@ public sealed partial class TartuNlpCorrector(
         int CorrectedStart,
         int CorrectedEnd,
         string Explanation,
+        SuggestionKind Kind,
         int Offset = 0
     )
     {
@@ -375,6 +484,7 @@ public sealed partial class TartuNlpCorrector(
                 CorrectedStart = start,
                 CorrectedEnd = end,
                 After = Corrected[start..end],
+                Kind = Kind == SuggestionKind.Punctuation ? next.Kind : Kind,
                 Explanation = string.Join("\n", new[] { Explanation, next.Explanation }.Where(text => text.Length > 0)),
             };
         }
@@ -443,6 +553,9 @@ public sealed partial class TartuNlpCorrector(
 
         [JsonPropertyName("explanation")]
         public Explanation Explanation { get; set; } = new();
+
+        [JsonPropertyName("error_type")]
+        public string? ErrorType { get; set; }
     }
 
     private sealed class Explanation

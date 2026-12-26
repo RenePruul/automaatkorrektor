@@ -42,7 +42,40 @@
       <CheckBox x:Name="GoogleDocsToggle" AutomationProperties.AutomationId="GoogleDocs" Content="Luba kasutamine Google Docsis"
                 FontWeight="SemiBold" />
       <TextBlock Style="{StaticResource Caption}" Margin="20,4,0,0"
-                 Text="Valitud tekst loetakse lõikelaua kaudu ja varasem sisu taastatakse. Tekst võib jääda Windowsi lõikelaua ajalukku." />
+                 Text="Valitud tekst loetakse ja parandus pannakse teksti lõikelaua kaudu ning varasem sisu taastatakse. Loetud tekst võib jääda Windowsi lõikelaua ajalukku." />
+
+      <Border Height="1" Margin="0,18" Background="{StaticResource Line}" />
+
+      <TextBlock Style="{StaticResource Heading}" Text="Isiklik sõnastik" />
+      <TextBlock Style="{StaticResource Caption}" Margin="0,0,0,8"
+                 Text="Neid sõnu ei märgita kirjaveaks. Sõnastik on ainult selles arvutis." />
+      <DockPanel>
+        <Button DockPanel.Dock="Right" Style="{StaticResource BaseButton}" Margin="8,0,0,0" Content="Lisa"
+                AutomationProperties.AutomationId="AddDictionaryWord" Click="OnAddWord" />
+        <TextBox x:Name="WordBox" AutomationProperties.AutomationId="DictionaryWord" AutomationProperties.Name="Uus sõna"
+                 MaxLength="60" PreviewKeyDown="OnWordKeyDown" />
+      </DockPanel>
+      <ItemsControl x:Name="WordList" AutomationProperties.AutomationId="Dictionary" AutomationProperties.Name="Isiklik sõnastik"
+                    Margin="0,8,0,0">
+        <ItemsControl.Template>
+          <ControlTemplate TargetType="ItemsControl">
+            <ScrollViewer MaxHeight="120" VerticalScrollBarVisibility="Auto" Focusable="False">
+              <ItemsPresenter />
+            </ScrollViewer>
+          </ControlTemplate>
+        </ItemsControl.Template>
+        <ItemsControl.ItemTemplate>
+          <DataTemplate>
+            <DockPanel Margin="0,0,8,4">
+              <Button DockPanel.Dock="Right" Style="{StaticResource SmallButton}" Content="Eemalda" Tag="{Binding}"
+                      AutomationProperties.Name="{Binding StringFormat=Eemalda {0}}" Click="OnRemoveWord" />
+              <TextBlock Text="{Binding}" VerticalAlignment="Center" />
+            </DockPanel>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+      <TextBlock x:Name="EmptyDictionary" Style="{StaticResource Caption}" Margin="0,6,0,0"
+                 Text="Sõnastik on tühi. Sõna saab lisada ka soovituse juures." />
 
       <Border Height="1" Margin="0,18" Background="{StaticResource Line}" />
 

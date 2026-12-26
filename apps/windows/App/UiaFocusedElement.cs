@@ -146,6 +146,6 @@ internal sealed class UiaFocusedElement(AutomationElement element) : IFocusedEle
             }
         }
 
-        public string GetText(int maximumLength) => range.GetText(maximumLength);
+        public string GetText(int maximumLength) => SelectionPieces.Read(range, maximumLength).Text;
     }
 }

@@ -14,6 +14,7 @@ public partial class App : Application
     private SettingsStore _settings = null!;
     private LanguageApiClient _api = null!;
     private TartuNlpCorrector _corrector = null!;
+    private ClipboardPaster _paster = null!;
     private LanguageCheckController _controller = null!;
     private GlobalHotkey _hotkey = null!;
     private ForegroundTracker _foreground = null!;
@@ -56,11 +57,14 @@ public partial class App : Application
             () => _settings.Current.CopyFromGoogleDocs,
             new ClipboardSelectionCopier(helperWindow)
         );
+        var selection = new BrowserAwareReader(reader, _foreground, helperWindow);
+        _paster = new ClipboardPaster();
         _controller = new LanguageCheckController(
             _settings,
-            new BrowserAwareReader(reader, _foreground, helperWindow),
+            selection,
             _api,
-            _corrector
+            _corrector,
+            new SelectionReplacer(selection, _paster, BrowserAwareReader.IsGoogleDocsFocusedAsync)
         );
 
         _hotkey = new GlobalHotkey();
@@ -69,6 +73,7 @@ public partial class App : Application
 
         _flyout = new FlyoutWindow(_controller);
         _flyout.CheckRequested += OnCheckFromFlyout;
+        _flyout.ApplyRequested += OnApplyFromFlyout;
         _flyout.SettingsRequested += ShowSettings;
         _flyout.QuitRequested += Shutdown;
 
@@ -96,6 +101,7 @@ public partial class App : Application
             _hotkey.Dispose();
             _api.Dispose();
             _corrector.Dispose();
+            _paster.Dispose();
             _singleInstance.Dispose();
         }
 
@@ -131,6 +137,12 @@ public partial class App : Application
     {
         await _foreground.RestoreTargetAsync();
         await _controller.CheckAsync();
+    }
+
+    private async void OnApplyFromFlyout()
+    {
+        await _foreground.RestoreTargetAsync();
+        await _controller.ApplyAsync();
     }
 
     private void ShowSettings()

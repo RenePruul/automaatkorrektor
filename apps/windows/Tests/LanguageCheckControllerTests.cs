@@ -10,12 +10,13 @@ public sealed class LanguageCheckControllerTests : IDisposable
     private readonly FakeReader _reader = new();
     private readonly FakeDetector _detector = new();
     private readonly FakeCorrector _corrector = new();
+    private readonly FakeReplacer _replacer = new();
     private readonly LanguageCheckController _controller;
 
     public LanguageCheckControllerTests()
     {
         _settings = _files.Open();
-        _controller = new LanguageCheckController(_settings, _reader, _detector, _corrector);
+        _controller = new LanguageCheckController(_settings, _reader, _detector, _corrector, _replacer);
     }
 
     public void Dispose() => _files.Dispose();
@@ -211,11 +212,103 @@ public sealed class LanguageCheckControllerTests : IDisposable
             new CheckState.Correcting(),
             new CheckState.Corrected(FakeCorrector.Result),
             new CheckState.Corrected(new CorrectionResult([], "Tere")),
+            new CheckState.Applying(),
+            new CheckState.Applied(2),
             .. Enum.GetValues<SelectionProblem>().Select(p => new CheckState.Blocked(p)),
             .. Enum.GetValues<DetectionFailure>().Select(f => new CheckState.CorrectionFailed(f)),
         ];
         Assert.All(states, state => Assert.NotEmpty(Presentation.For(state).Title));
         Assert.Contains("https://keel.example.ee", Presentation.For(states[0]).Detail);
+    }
+
+    private static readonly CorrectionResult Three = new(
+        [
+            new Suggestion("arvann", "arvan", "a", SuggestionKind.Spelling, "arvann"),
+            new Suggestion("et", "et,", "b", SuggestionKind.Punctuation),
+            new Suggestion("Tamm", "Tamme", "c", SuggestionKind.Spelling, "Tamm"),
+        ],
+        "arvan et, Tamme"
+    )
+    {
+        Original = "arvann et Tamm",
+    };
+
+    [Fact]
+    public async Task Dismissed_suggestions_are_hidden_and_not_applied()
+    {
+        Allow();
+        _corrector.Next = Three;
+        await _controller.CheckAsync();
+        Assert.Equal([0, 1, 2], _controller.Suggestions.Select(shown => shown.Index));
+        Assert.Equal("arvan et, Tamme", _controller.CorrectedText);
+
+        _controller.DismissSuggestion(1);
+        Assert.Equal([0, 2], _controller.Suggestions.Select(shown => shown.Index));
+        Assert.Null(_controller.CorrectedText); // A fake result cannot apply only some suggestions.
+        Assert.Equal("2 parandussoovitust", Presentation.For(_controller.State, _controller.Suggestions.Count).Title);
+
+        _controller.DismissSuggestion(0);
+        _controller.DismissSuggestion(2);
+        Assert.Empty(_controller.Suggestions);
+        Assert.False(_controller.CanApply);
+        Assert.Equal("Kõik soovitused on läbi vaadatud", Presentation.For(_controller.State, 0).Title);
+
+        await _controller.CheckAsync();
+        Assert.Equal(3, _controller.Suggestions.Count); // A new check starts again.
+    }
+
+    [Fact]
+    public async Task Words_of_the_personal_dictionary_are_not_shown_as_mistakes()
+    {
+        Allow();
+        _corrector.Next = Three;
+        await _controller.CheckAsync();
+        _controller.AddToDictionary(1); // Not a single misspelt word.
+        Assert.Equal(PersonalDictionary.Empty, _settings.Current.Dictionary);
+
+        _controller.AddToDictionary(2);
+        Assert.Equal(["Tamm"], _files.Open().Current.Dictionary.Words);
+        Assert.Equal([0, 1], _controller.Suggestions.Select(shown => shown.Index));
+
+        await _controller.CheckAsync();
+        Assert.Equal([0, 1], _controller.Suggestions.Select(shown => shown.Index));
+    }
+
+    [Fact]
+    public async Task Applying_puts_the_changes_into_the_checked_text()
+    {
+        Allow();
+        _corrector.Next = Three;
+        await _controller.CheckAsync();
+        var states = new List<CheckState>();
+        _controller.PropertyChanged += (_, _) => states.Add(_controller.State);
+        await _controller.ApplyAsync();
+        Assert.Equal([new CheckState.Applying(), new CheckState.Applied(1)], states);
+        Assert.Equal("arvann et Tamm", _replacer.Expected);
+        Assert.Equal([new TextChange(0, 14, "arvan et, Tamme")], _replacer.Changes);
+    }
+
+    [Theory]
+    [InlineData(SelectionProblem.TextChanged)]
+    [InlineData(SelectionProblem.PartlyChanged)]
+    public async Task Failed_replacements_are_reported(SelectionProblem problem)
+    {
+        Allow();
+        _corrector.Next = Three;
+        await _controller.CheckAsync();
+        _replacer.Problem = problem;
+        await _controller.ApplyAsync();
+        Assert.Equal(new CheckState.Blocked(problem), _controller.State);
+    }
+
+    [Fact]
+    public async Task Nothing_is_applied_without_suggestions()
+    {
+        Allow();
+        _corrector.Next = new CorrectionResult([], "Tere") { Original = "Tere" };
+        await _controller.CheckAsync();
+        await _controller.ApplyAsync();
+        Assert.Null(_replacer.Expected);
     }
 
     private void Allow() => _settings.Save(_settings.Current with { AllowCorrections = true });
@@ -265,7 +358,22 @@ public sealed class LanguageCheckControllerTests : IDisposable
             Texts.Add(text);
             return Failure is { } failure
                 ? throw new DetectionException(failure)
-                : Pending?.Task ?? Task.FromResult(Result);
+                : Pending?.Task ?? Task.FromResult(Next ?? Result);
+        }
+
+        public CorrectionResult? Next { get; set; }
+    }
+
+    private sealed class FakeReplacer : ITextReplacer
+    {
+        public string? Expected { get; private set; }
+        public IReadOnlyList<TextChange>? Changes { get; private set; }
+        public SelectionProblem? Problem { get; set; }
+
+        public Task ReplaceAsync(string expectedText, IReadOnlyList<TextChange> changes, CancellationToken cancellation)
+        {
+            (Expected, Changes) = (expectedText, changes);
+            return Problem is { } problem ? throw new SelectionException(problem) : Task.CompletedTask;
         }
     }
 }

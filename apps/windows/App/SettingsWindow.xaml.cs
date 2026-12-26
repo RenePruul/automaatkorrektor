@@ -31,7 +31,53 @@ public partial class SettingsWindow : Window
         CorrectionsToggle.IsChecked = current.AllowCorrections;
         GoogleDocsToggle.IsChecked = current.CopyFromGoogleDocs;
         AdvancedToggle.IsChecked = current.ShowAdvanced;
+        _words = current.Dictionary;
+        RefreshWords();
         RefreshService();
+    }
+
+    private PersonalDictionary _words = PersonalDictionary.Empty;
+
+    private void RefreshWords()
+    {
+        WordList.ItemsSource = _words.Words.ToList();
+        EmptyDictionary.Visibility = _words.Words.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void OnAddWord(object sender, RoutedEventArgs e)
+    {
+        var word = WordBox.Text.Trim();
+        if (!PersonalDictionary.IsValid(word))
+        {
+            SaveError.Text = "Sõnas peab olema täht ja selles ei tohi olla tühikut.";
+            return;
+        }
+
+        if (_words.Words.Count >= PersonalDictionary.MaximumWords)
+        {
+            SaveError.Text = "Sõnastik on täis.";
+            return;
+        }
+
+        SaveError.Text = string.Empty;
+        _words = _words.With(word);
+        WordBox.Clear();
+        RefreshWords();
+    }
+
+    private void OnWordKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Enter)
+        {
+            e.Handled = true;
+            OnAddWord(sender, e);
+        }
+    }
+
+    private void OnRemoveWord(object sender, RoutedEventArgs e)
+    {
+        _words = _words.Without((string)((FrameworkElement)sender).Tag);
+        RefreshWords();
     }
 
     protected override void OnSourceInitialized(EventArgs e)
@@ -184,6 +230,7 @@ public partial class SettingsWindow : Window
             ShowAdvanced = AdvancedToggle.IsChecked == true,
             CopyFromGoogleDocs = GoogleDocsToggle.IsChecked == true,
             AllowCorrections = CorrectionsToggle.IsChecked == true,
+            PersonalWords = _words,
         };
         if (TrySave(updated))
         {
