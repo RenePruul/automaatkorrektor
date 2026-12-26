@@ -88,9 +88,9 @@ public sealed record Presentation(string Title, string Detail, Tone Tone)
                 Tone.Failure
             ),
             SelectionProblem.UnsupportedApplication => new(
-                "Rakendust ei toetata",
-                "Praegu saab teksti parandada Notepadis, Firefoxis ja Chrome'is.",
-                Tone.Caution
+                "Selles rakenduses ei saa parandada",
+                "Seda rakendust praegu ei toetata.",
+                Tone.Failure
             ),
             _ => new(
                 "Tekstivälja ei toetata",
