@@ -71,9 +71,6 @@ internal static class NativeMethods
     public static extern IntPtr SetWindowLongPtr(IntPtr window, int index, IntPtr value);
 
     [DllImport("user32.dll")]
-    public static extern bool DestroyIcon(IntPtr icon);
-
-    [DllImport("user32.dll")]
     public static extern short GetAsyncKeyState(int virtualKey);
 
     [DllImport("user32.dll")]
