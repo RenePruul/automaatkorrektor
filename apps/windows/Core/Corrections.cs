@@ -25,11 +25,48 @@ public sealed record Suggestion(
     string Word = ""
 )
 {
+    /// <summary>Where the change is in the sentence, or null when it covers the whole sentence.</summary>
+    public SuggestionContext? Context { get; init; }
+
     /// <summary>A single word that may be added to the personal dictionary.</summary>
     public bool IsSingleWord =>
         Kind == SuggestionKind.Spelling
         && Word.Length > 0
         && Word.All(c => char.IsLetterOrDigit(c) || c is '-' or '\'' or '’');
+}
+
+/// <summary>The original text around a suggestion, shortened to a few words on both sides.</summary>
+public sealed partial record SuggestionContext(string Left, string Marked, string Right)
+{
+    private const int MaximumSide = 32;
+    private static readonly char[] LineBreaks = ['\t', '\r', '\n'];
+
+    public static SuggestionContext? Around(string text, int start, int end)
+    {
+        var left = text[..start];
+        left = left[(left.LastIndexOfAny(LineBreaks) + 1)..].TrimStart();
+        if (left.Length > MaximumSide)
+        {
+            var space = left.IndexOf(' ', left.Length - MaximumSide);
+            left = "…" + (space < 0 ? "" : left[(space + 1)..]);
+        }
+
+        var right = text[end..];
+        right = (right.IndexOfAny(LineBreaks) is >= 0 and var lineEnd ? right[..lineEnd] : right).TrimEnd();
+        if (right.Length > MaximumSide)
+        {
+            var space = right.LastIndexOf(' ', MaximumSide);
+            right = (space < 0 ? "" : right[..space]) + "…";
+        }
+
+        // Hidden images leave several spaces behind.
+        left = RepeatedSpaces().Replace(left, " ");
+        right = RepeatedSpaces().Replace(right, " ");
+        return left.Length + right.Length == 0 ? null : new SuggestionContext(left, text[start..end], right);
+    }
+
+    [GeneratedRegex(" {2,}")]
+    private static partial Regex RepeatedSpaces();
 }
 
 /// <param name="CorrectedText">
@@ -105,16 +142,14 @@ public sealed partial class TartuNlpCorrector(
     private const int MaximumResponseBytes = 4 * 1024 * 1024;
     private const int ParallelRequests = 4;
 
-    private readonly JsonServiceClient _client = new(
-        useProxy: true,
-        timeout ?? TimeSpan.FromSeconds(60),
-        MaximumResponseBytes
-    );
+    private readonly JsonServiceClient _client = new(timeout ?? TimeSpan.FromSeconds(60), MaximumResponseBytes);
 
     public async Task<CorrectionResult> CorrectAsync(string text, CancellationToken cancellation)
     {
-        var sentences = await RequestAsync(text, cancellation);
-        if (Locate(text, sentences) is not { } located)
+        // Positions in both texts are the same, so corrections are applied to the original one.
+        var sent = EmbeddedObjects.Hide(text);
+        var sentences = await RequestAsync(sent, cancellation);
+        if (Locate(sent, sentences) is not { } located)
         {
             return new CorrectionResult([.. sentences.SelectMany(sentence => Edits(sentence)).Select(Describe)], null)
             {
@@ -126,11 +161,11 @@ public sealed partial class TartuNlpCorrector(
         // sentence and may merge them. Ask about the parts of such a sentence separately.
         var fragments = located
             .Where(item => item.Sentence.Original.IndexOfAny(Separators) >= 0 && !KeepsLines(item.Sentence))
-            .SelectMany(item => FragmentPattern().Matches(text[item.Start..item.End]).Select(m => (item, m)))
+            .SelectMany(item => FragmentPattern().Matches(sent[item.Start..item.End]).Select(m => (item, m)))
             .ToList();
         if (fragments.Count > MaximumFragments)
         {
-            throw new DetectionException(DetectionFailure.TooManyLines);
+            throw new ServiceException(ServiceFailure.TooManyLines);
         }
 
         using var gate = new SemaphoreSlim(ParallelRequests);
@@ -167,7 +202,11 @@ public sealed partial class TartuNlpCorrector(
             }
         }
 
-        var ordered = edits.OrderBy(edit => edit.Start).ToList();
+        // A correction that reaches over an image would remove it.
+        var ordered = edits
+            .Where(edit => text.AsSpan(edit.Start, edit.End - edit.Start).SequenceEqual(edit.Before))
+            .OrderBy(edit => edit.Start)
+            .ToList();
         return new CorrectionResult([.. ordered.Select(Describe)], Apply(text, ordered))
         {
             Original = text,
@@ -201,7 +240,7 @@ public sealed partial class TartuNlpCorrector(
             // Reported below.
         }
 
-        throw new DetectionException(DetectionFailure.InvalidResponse);
+        throw new ServiceException(ServiceFailure.InvalidResponse);
     }
 
     /// <summary>Finds every sentence in the text; only spaces may remain between them.</summary>
@@ -316,14 +355,17 @@ public sealed partial class TartuNlpCorrector(
     private static Suggestion Describe(Edit edit)
     {
         var (before, after) = (edit.Before, edit.After);
+        var (original, start, end) = (edit.Original, edit.SentenceStart, edit.SentenceEnd);
+        var (markedStart, markedEnd) = (start, end);
         if (IsInvisible(before) || IsInvisible(after))
         {
             // An added comma says nothing on its own, so show the word next to it.
-            var (original, start, end) = (edit.Original, edit.SentenceStart, edit.SentenceEnd);
             var left = original[..start].TrimEnd();
             if (left.Length > 0)
             {
                 var word = left[(left.LastIndexOfAny(Spaces) + 1)..];
+                markedStart = left.Length - word.Length;
+                markedEnd = before.Length == 0 ? left.Length : end;
                 before = before.Length == 0 ? word : word + original[left.Length..end];
                 after = after.Length == 0 ? word : word + (edit.HasSpaceBefore ? " " : "") + after;
             }
@@ -331,12 +373,17 @@ public sealed partial class TartuNlpCorrector(
             {
                 var right = original[end..].TrimStart();
                 var word = right.IndexOfAny(Spaces) is >= 0 and var space ? right[..space] : right;
+                markedStart = before.Length == 0 ? original.Length - right.Length : start;
+                markedEnd = original.Length - right.Length + word.Length;
                 before = before.Length == 0 ? word : before + original[end..(original.Length - right.Length)] + word;
                 after = after.Length == 0 ? word : after + (edit.HasSpaceAfter ? " " : "") + word;
             }
         }
 
-        return new Suggestion(before, after, edit.Explanation, edit.Kind, edit.Before);
+        return new Suggestion(before, after, edit.Explanation, edit.Kind, edit.Before)
+        {
+            Context = SuggestionContext.Around(original, markedStart, markedEnd),
+        };
     }
 
     /// <summary>Groups the error types of the service; a combined type is named by its first part.</summary>
@@ -352,6 +399,9 @@ public sealed partial class TartuNlpCorrector(
     private static bool IsInvisible(string value) =>
         value.All(c => char.IsWhiteSpace(c) || char.GetUnicodeCategory(c) == UnicodeCategory.Format);
 
+    private static bool IsSeparating(char character) =>
+        char.IsWhiteSpace(character) || character == EmbeddedObjects.Placeholder;
+
     private static string? Apply(string text, IReadOnlyList<Edit> edits)
     {
         var result = new StringBuilder();
@@ -365,8 +415,8 @@ public sealed partial class TartuNlpCorrector(
 
             result.Append(text, position, edit.Start - position);
             position = edit.End;
-            var isAfterSpace = result.Length == 0 || char.IsWhiteSpace(result[^1]);
-            var isBeforeSpace = position == text.Length || char.IsWhiteSpace(text[position]);
+            var isAfterSpace = result.Length == 0 || IsSeparating(result[^1]);
+            var isBeforeSpace = position == text.Length || IsSeparating(text[position]);
             if (edit.After.Length == 0)
             {
                 // Removing a word must not leave two spaces or a space before a full stop.

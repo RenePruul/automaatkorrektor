@@ -7,7 +7,6 @@ public abstract record CheckState
     public sealed record Ready : CheckState;
     public sealed record Checking : CheckState;
     public sealed record Blocked(SelectionProblem Problem) : CheckState;
-    public sealed record ConsentRequired(ServiceOrigin Origin) : CheckState;
     public sealed record CorrectionConsentRequired : CheckState;
 
     /// <summary>The text does not seem Estonian, so it was not sent to the corrector.</summary>
@@ -15,8 +14,10 @@ public abstract record CheckState
     public sealed record Correcting : CheckState;
     public sealed record Corrected(CorrectionResult Result) : CheckState;
     public sealed record Applying : CheckState;
-    public sealed record Applied(int Changes) : CheckState;
-    public sealed record CorrectionFailed(DetectionFailure Failure) : CheckState;
+    public sealed record Applied(int Changes, bool CanUndo) : CheckState;
+    public sealed record Undoing : CheckState;
+    public sealed record Undone : CheckState;
+    public sealed record CorrectionFailed(ServiceFailure Failure) : CheckState;
 }
 
 /// <summary>
@@ -39,6 +40,15 @@ public sealed class LanguageCheckController(
 
     /// <summary>Text in another language, kept only while the user may still ask to correct it.</summary>
     private string? _otherLanguageText;
+
+    /// <summary>Takes back the corrections just made; kept only while the state is Applied.</summary>
+    private Func<Task>? _undo;
+
+    /// <summary>
+    /// A replacement or undo is still sending keys, even when its result has been closed. It cannot
+    /// be stopped half way, and a new read would use the same clipboard and keys.
+    /// </summary>
+    private bool _isChangingText;
 
     public event PropertyChangedEventHandler? PropertyChanged;
 
@@ -113,10 +123,66 @@ public sealed class LanguageCheckController(
             new CheckState.Applying(),
             async cancellation =>
             {
-                await replacer.ReplaceAsync(result.Original, changes, cancellation);
-                return new CheckState.Applied(changes.Count);
+                var undo = await ChangeTextAsync(
+                    () => replacer.ReplaceAsync(result.Original, changes, cancellation)
+                );
+                _undo = cancellation.IsCancellationRequested ? null : undo;
+                return new CheckState.Applied(changes.Count, undo is not null);
             }
         );
+    }
+
+    /// <summary>
+    /// What the shortcut does: applies the shown suggestions, or checks the selected text when
+    /// there are none or when the user has selected something else meanwhile.
+    /// </summary>
+    public async Task CheckOrApplyAsync()
+    {
+        if (CanApply)
+        {
+            await ApplyAsync();
+            if (State is not CheckState.Blocked { Problem: SelectionProblem.TextChanged })
+            {
+                return;
+            }
+        }
+
+        await CheckAsync();
+    }
+
+    /// <summary>Takes back the corrections that were just made.</summary>
+    public Task UndoAsync()
+    {
+        if (State is not CheckState.Applied || _undo is not { } undo)
+        {
+            return Task.CompletedTask;
+        }
+
+        return PublishAsync(
+            new CheckState.Undoing(),
+            async _ =>
+            {
+                await ChangeTextAsync(async () =>
+                {
+                    await undo();
+                    return true;
+                });
+                return new CheckState.Undone();
+            }
+        );
+    }
+
+    private async Task<T> ChangeTextAsync<T>(Func<Task<T>> change)
+    {
+        _isChangingText = true;
+        try
+        {
+            return await change();
+        }
+        finally
+        {
+            _isChangingText = false;
+        }
     }
 
     private List<int> AcceptedIndexes() => [.. Suggestions.Select(shown => shown.Index)];
@@ -124,8 +190,7 @@ public sealed class LanguageCheckController(
     /// <summary>Reads the selected text and asks for corrections, or for consent when it is missing.</summary>
     public Task CheckAsync()
     {
-        // A replacement cannot be stopped half way, and a new read would use the same clipboard and keys.
-        if (State is CheckState.Applying)
+        if (_isChangingText)
         {
             return Task.CompletedTask;
         }
@@ -149,6 +214,7 @@ public sealed class LanguageCheckController(
     private async Task PublishAsync(CheckState progress, Func<CancellationToken, Task<CheckState>> run)
     {
         CancelActive();
+        _undo = null;
         using var cancellation = new CancellationTokenSource();
         _active = cancellation;
         State = progress;
@@ -162,7 +228,7 @@ public sealed class LanguageCheckController(
         {
             result = new CheckState.Blocked(error.Problem);
         }
-        catch (DetectionException error)
+        catch (ServiceException error)
         {
             result = new CheckState.CorrectionFailed(error.Failure);
         }
@@ -183,18 +249,14 @@ public sealed class LanguageCheckController(
     {
         CancelActive();
         _otherLanguageText = null;
+        _undo = null;
         State = new CheckState.Ready();
     }
 
     /// <summary>Stores the consent that was asked for. The caller then starts a new check.</summary>
     public void GrantConsent()
     {
-        if (State is CheckState.ConsentRequired { Origin: var origin })
-        {
-            settings.Save(settings.Current with { ConsentedOrigin = origin });
-            State = new CheckState.Ready();
-        }
-        else if (State is CheckState.CorrectionConsentRequired)
+        if (State is CheckState.CorrectionConsentRequired)
         {
             settings.Save(settings.Current with { AllowCorrections = true });
             State = new CheckState.Ready();
@@ -203,22 +265,23 @@ public sealed class LanguageCheckController(
 
     private async Task<CheckState> RunAsync(CancellationToken cancellation)
     {
-        var endpoint = settings.Current.Endpoint;
-        if (MissingConsent(endpoint) is { } missing)
+        if (!settings.Current.AllowCorrections)
         {
-            return missing;
+            return new CheckState.CorrectionConsentRequired();
         }
 
         var text = await reader.ReadAsync(cancellation);
         cancellation.ThrowIfCancellationRequested();
 
-        // Consent may have been revoked while the text was being read.
-        if (MissingConsent(endpoint) is { } revoked)
+        var words = EmbeddedObjects.Hide(text);
+        if (string.IsNullOrWhiteSpace(words))
         {
-            return revoked;
+            return new CheckState.Blocked(SelectionProblem.NoSelection); // For example only an image.
         }
 
-        if (await IsOtherLanguageAsync(text, endpoint, cancellation))
+        var isOtherLanguage = await IsOtherLanguageAsync(words, cancellation);
+        cancellation.ThrowIfCancellationRequested();
+        if (isOtherLanguage)
         {
             _otherLanguageText = text;
             return new CheckState.OtherLanguage();
@@ -228,31 +291,20 @@ public sealed class LanguageCheckController(
         return await CorrectAsync(text, cancellation);
     }
 
-    private CheckState? MissingConsent(ServiceEndpoint endpoint) =>
-        !settings.Current.AllowCorrections ? new CheckState.CorrectionConsentRequired()
-        : !settings.Current.MaySendTo(endpoint) ? new CheckState.ConsentRequired(endpoint.ConsentOrigin!)
-        : null;
-
     /// <summary>Language detection only helps, so corrections work without it as well.</summary>
-    private async Task<bool> IsOtherLanguageAsync(
-        string text,
-        ServiceEndpoint endpoint,
-        CancellationToken cancellation
-    )
+    private async Task<bool> IsOtherLanguageAsync(string text, CancellationToken cancellation)
     {
         try
         {
-            var verdict = await detector.DetectAsync(text, endpoint, cancellation);
-            cancellation.ThrowIfCancellationRequested();
-            return verdict == LanguageVerdict.NotEstonian;
+            return await detector.DetectAsync(text, cancellation) == LanguageVerdict.NotEstonian;
         }
-        catch (DetectionException)
+        catch (Exception error) when (error is not OperationCanceledException)
         {
-            cancellation.ThrowIfCancellationRequested();
             return false;
         }
     }
 
+    /// <summary>Consent may have been revoked while the text was being read.</summary>
     private async Task<CheckState> CorrectAsync(string text, CancellationToken cancellation) =>
         settings.Current.AllowCorrections
             ? new CheckState.Corrected(await corrector.CorrectAsync(text, cancellation))

@@ -15,12 +15,15 @@ public partial class FlyoutWindow : Window
 {
     private static readonly TimeSpan ResultDuration = TimeSpan.FromSeconds(8);
     private readonly LanguageCheckController _controller;
+    private readonly Func<string> _keyHint;
     private readonly DispatcherTimer _hideTimer = new() { Interval = ResultDuration };
 
-    public FlyoutWindow(LanguageCheckController controller)
+    /// <param name="keyHint">Names the keys that work while suggestions are shown.</param>
+    public FlyoutWindow(LanguageCheckController controller, Func<string> keyHint)
     {
         InitializeComponent();
         _controller = controller;
+        _keyHint = keyHint;
         _controller.PropertyChanged += (_, _) => Refresh();
         _hideTimer.Tick += (_, _) => Dismiss();
         MouseEnter += (_, _) => _hideTimer.Stop();
@@ -31,6 +34,7 @@ public partial class FlyoutWindow : Window
 
     public event Action? CheckRequested;
     public event Action? ApplyRequested;
+    public event Action? UndoRequested;
     public event Action? SettingsRequested;
     public event Action? QuitRequested;
 
@@ -83,16 +87,19 @@ public partial class FlyoutWindow : Window
             _ => ("\uE895", "Accent"),
         };
         StatusIcon.Foreground = (Brush)FindResource(brush);
-        ConsentPanel.Visibility = VisibleWhen(
-            state is CheckState.ConsentRequired or CheckState.CorrectionConsentRequired
-        );
+        ConsentPanel.Visibility = VisibleWhen(state is CheckState.CorrectionConsentRequired);
         CorrectButton.Visibility = VisibleWhen(state is CheckState.OtherLanguage);
         CorrectionPanel.Visibility = VisibleWhen(shown.Count > 0);
         Suggestions.ItemsSource = shown.Select(SuggestionRow.For).ToList();
         ApplyButton.Visibility = VisibleWhen(_controller.CanApply);
         CopyButton.Visibility = VisibleWhen(_controller.CanApply);
         CopyButton.Content = "Kopeeri";
-        CheckButton.IsEnabled = state is not (CheckState.Checking or CheckState.Correcting or CheckState.Applying);
+        KeyHint.Text = _keyHint();
+        KeyHint.Visibility = VisibleWhen(_controller.CanApply && KeyHint.Text.Length > 0);
+        ShortcutLabel.Visibility = VisibleWhen(!_controller.CanApply); // The shortcut applies the suggestions then.
+        UndoButton.Visibility = VisibleWhen(state is CheckState.Applied { CanUndo: true });
+        CheckButton.IsEnabled =
+            state is not (CheckState.Checking or CheckState.Correcting or CheckState.Applying or CheckState.Undoing);
         UIElementAutomationPeer
             .CreatePeerForElement(StatusTitle)
             ?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
@@ -110,6 +117,7 @@ public partial class FlyoutWindow : Window
                     or CheckState.Blocked
                     or CheckState.CorrectionFailed
                     or CheckState.Applied
+                    or CheckState.Undone
                     or CheckState.Corrected { Result.Suggestions.Count: 0 }
                 || (_controller.State is CheckState.Corrected && _controller.Suggestions.Count == 0);
         if (isResult && !IsMouseOver)
@@ -140,7 +148,7 @@ public partial class FlyoutWindow : Window
 
         try
         {
-            Clipboard.SetText(text);
+            Clipboard.SetText(EmbeddedObjects.Remove(text));
             CopyButton.Content = "Kopeeritud";
         }
         catch (ExternalException)
@@ -150,6 +158,8 @@ public partial class FlyoutWindow : Window
     }
 
     private void OnApply(object sender, RoutedEventArgs e) => ApplyRequested?.Invoke();
+
+    private void OnUndo(object sender, RoutedEventArgs e) => UndoRequested?.Invoke();
 
     private void OnDismissSuggestion(object sender, RoutedEventArgs e) =>
         _controller.DismissSuggestion((int)((FrameworkElement)sender).Tag);
@@ -198,9 +208,12 @@ internal sealed record SuggestionRow(
     string Explanation,
     string KindName,
     Brush KindBrush,
-    Visibility WordVisibility
+    Visibility WordVisibility,
+    SuggestionContext? Context
 )
 {
+    public Visibility ContextVisibility => Context is null ? Visibility.Collapsed : Visibility.Visible;
+
     public string Description => $"{KindName}: {Before} → {After}. {Explanation}";
 
     public static SuggestionRow For(ShownSuggestion shown)
@@ -220,7 +233,8 @@ internal sealed record SuggestionRow(
             suggestion.Explanation,
             name,
             (Brush)Application.Current.FindResource(brush),
-            suggestion.IsSingleWord ? Visibility.Visible : Visibility.Collapsed
+            suggestion.IsSingleWord ? Visibility.Visible : Visibility.Collapsed,
+            suggestion.Context
         );
     }
 }

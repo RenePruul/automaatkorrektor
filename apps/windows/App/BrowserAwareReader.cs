@@ -28,7 +28,29 @@ internal sealed class BrowserAwareReader : ISelectionReader
         RequestSupport(NativeMethods.GetForegroundWindow());
     }
 
+    /// <summary>
+    /// Firefox can leave out the text around images the first time it is asked, so a selection
+    /// with images is read until it stays the same.
+    /// </summary>
     public async Task<string> ReadAsync(CancellationToken cancellation)
+    {
+        var text = await ReadOnceAsync(cancellation);
+        for (var attempt = 0; attempt < 5 && text.Contains(EmbeddedObjects.Placeholder); attempt++)
+        {
+            await Task.Delay(100, cancellation);
+            var again = await ReadOnceAsync(cancellation);
+            if (again == text)
+            {
+                break;
+            }
+
+            text = again;
+        }
+
+        return text;
+    }
+
+    private async Task<string> ReadOnceAsync(CancellationToken cancellation)
     {
         var window = NativeMethods.GetForegroundWindow();
         if (BrowserProcess(window) is not { } process || _readyProcesses.Contains(process))

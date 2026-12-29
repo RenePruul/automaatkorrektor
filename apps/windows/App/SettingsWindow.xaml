@@ -16,10 +16,6 @@
       <Setter Property="Foreground" Value="{StaticResource Text}" />
       <Setter Property="VerticalContentAlignment" Value="Center" />
     </Style>
-    <Style TargetType="RadioButton">
-      <Setter Property="Foreground" Value="{StaticResource Text}" />
-      <Setter Property="VerticalContentAlignment" Value="Center" />
-    </Style>
   </Window.Resources>
   <StackPanel>
     <StackPanel Margin="22,18,22,20">
@@ -35,6 +31,10 @@
 
       <Border Height="1" Margin="0,18" Background="{StaticResource Line}" />
 
+      <CheckBox x:Name="AutostartToggle" AutomationProperties.AutomationId="Autostart" Content="Käivita koos Windowsiga"
+                FontWeight="SemiBold" />
+      <TextBlock Style="{StaticResource Caption}" Margin="20,4,0,14"
+                 Text="Rakendus ootab pärast sisselogimist kella kõrval ega ava akent." />
       <CheckBox x:Name="CorrectionsToggle" AutomationProperties.AutomationId="Corrections" Content="Luba teksti parandamine"
                 FontWeight="SemiBold" />
       <TextBlock Style="{StaticResource Caption}" Margin="20,4,0,14"
@@ -76,29 +76,6 @@
       </ItemsControl>
       <TextBlock x:Name="EmptyDictionary" Style="{StaticResource Caption}" Margin="0,6,0,0"
                  Text="Sõnastik on tühi. Sõna saab lisada ka soovituse juures." />
-
-      <Border Height="1" Margin="0,18" Background="{StaticResource Line}" />
-
-      <CheckBox x:Name="AdvancedToggle" AutomationProperties.AutomationId="Advanced" Content="Näita täpsemaid seadeid"
-                FontWeight="SemiBold" Checked="OnServiceChanged" Unchecked="OnServiceChanged" />
-      <TextBlock Style="{StaticResource Caption}" Margin="20,4,0,0"
-                 Text="Kogenud kasutajale. Tavakasutuseks pole siin vaja midagi muuta." />
-      <TextBlock x:Name="ServiceSummary" AutomationProperties.AutomationId="ServiceSummary" Style="{StaticResource Caption}" Margin="20,4,0,0" />
-
-      <!-- New advanced options belong in this panel. -->
-      <StackPanel x:Name="AdvancedPanel" Margin="20,18,0,0" Visibility="Collapsed">
-        <TextBlock Style="{StaticResource Heading}" Text="Keeleteenus" />
-        <RadioButton x:Name="LocalService" AutomationProperties.AutomationId="LocalService" GroupName="Service"
-                     Content="Kohalik teenus" Checked="OnServiceChanged" />
-        <TextBlock Style="{StaticResource Caption}" Margin="20,2,0,10" Text="http://127.0.0.1:8000 · tekst jääb sellesse arvutisse" />
-        <RadioButton x:Name="CustomService" AutomationProperties.AutomationId="CustomService" GroupName="Service"
-                     Content="Muu aadress" Checked="OnServiceChanged" />
-        <TextBox x:Name="AddressBox" AutomationProperties.AutomationId="Address" AutomationProperties.Name="Keeleteenuse aadress"
-                 Margin="20,6,0,0" TextChanged="OnServiceChanged" />
-        <TextBlock x:Name="AddressNote" AutomationProperties.AutomationId="AddressNote" Style="{StaticResource Caption}" Margin="20,6,0,0" />
-        <Button x:Name="RevokeButton" Style="{StaticResource BaseButton}" AutomationProperties.AutomationId="Revoke"
-                HorizontalAlignment="Left" Margin="20,10,0,0" Content="Tühista saatmisluba" Click="OnRevokeConsent" />
-      </StackPanel>
     </StackPanel>
 
     <Border BorderBrush="{StaticResource Line}" BorderThickness="0,1,0,0" Padding="20,12">

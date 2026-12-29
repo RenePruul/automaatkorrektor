@@ -21,11 +21,6 @@ public sealed record Presentation(string Title, string Detail, Tone Tone)
                 Tone.Caution
             ),
             (CheckState.Blocked { Problem: var problem }, _) => ForProblem(problem),
-            (CheckState.ConsentRequired { Origin: var origin }, _) => new(
-                "Kaugteenus vajab luba",
-                $"Valitud teksti saatmiseks teenusele {origin.Display} on vaja sinu nõusolekut.",
-                Tone.Caution
-            ),
             (CheckState.CorrectionConsentRequired, _) => new(
                 "Korrektor vajab luba",
                 "Paranduste saamiseks saadetakse valitud tekst Tartu Ülikooli teenusele api.tartunlp.ai.",
@@ -33,6 +28,13 @@ public sealed record Presentation(string Title, string Detail, Tone Tone)
             ),
             (CheckState.Correcting, _) => new("Otsin parandusi", "Pikema teksti puhul võtab see kauem aega…", Tone.Progress),
             (CheckState.Applying, _) => new("Parandan teksti", "Parandused lisatakse valitud teksti…", Tone.Progress),
+            (CheckState.Applied { CanUndo: true }, _) => new(
+                "Tekst on parandatud",
+                "Kui tulemus ei sobi, võta parandused tagasi.",
+                Tone.Success
+            ),
+            (CheckState.Undoing, _) => new("Võtan tagasi", "Endine tekst taastatakse…", Tone.Progress),
+            (CheckState.Undone, _) => new("Parandused on tagasi võetud", "Endine tekst on taastatud.", Tone.Success),
             (CheckState.Applied, _) => new(
                 "Tekst on parandatud",
                 "Tagasi võtmiseks vajuta rakenduses Ctrl + Z.",
@@ -99,6 +101,16 @@ public sealed record Presentation(string Title, string Detail, Tone Tone)
                 "Teksti ei muudetud. Kopeeri parandatud tekst ja kleebi see ise.",
                 Tone.Failure
             ),
+            SelectionProblem.CannotUndo => new(
+                "Ei saanud tagasi võtta",
+                "Tekst on pärast parandamist muutunud. Vajadusel vajuta rakenduses Ctrl + Z.",
+                Tone.Caution
+            ),
+            SelectionProblem.PartlyUndone => new(
+                "Kõike ei saanud tagasi võtta",
+                "Kontrolli teksti. Vajadusel vajuta rakenduses Ctrl + Z.",
+                Tone.Failure
+            ),
             SelectionProblem.TextChanged => new(
                 "Tekst on muutunud",
                 "Valitud tekst muutus pärast kontrolli. Teksti ei muudetud. Vali tekst uuesti ja proovi veel kord.",
@@ -131,35 +143,35 @@ public sealed record Presentation(string Title, string Detail, Tone Tone)
             ),
         };
 
-    private static Presentation ForCorrectionFailure(DetectionFailure failure) =>
+    private static Presentation ForCorrectionFailure(ServiceFailure failure) =>
         failure switch
         {
-            DetectionFailure.Unavailable => new(
+            ServiceFailure.Unavailable => new(
                 "Korrektor ei vasta",
                 "Kontrolli internetiühendust ja proovi uuesti.",
                 Tone.Failure
             ),
-            DetectionFailure.Timeout => new(
+            ServiceFailure.Timeout => new(
                 "Korrektor ei vasta",
                 "Teenus ei vastanud õigeks ajaks. Proovi lühema tekstiga.",
                 Tone.Failure
             ),
-            DetectionFailure.InsecureConnection => new(
+            ServiceFailure.InsecureConnection => new(
                 "Ühendus pole turvaline",
                 "Korrektori sertifikaati ei saanud kinnitada. Teksti ei saadetud.",
                 Tone.Failure
             ),
-            DetectionFailure.SentenceTooLong => new(
+            ServiceFailure.SentenceTooLong => new(
                 "Lause on liiga pikk",
                 "Vali lühem tekst või jaga pikk lause osadeks.",
                 Tone.Caution
             ),
-            DetectionFailure.TooManyLines => new(
+            ServiceFailure.TooManyLines => new(
                 "Valikus on liiga palju ridu",
                 "Pika loendi või tabeli puhul vali korraga vähem ridu.",
                 Tone.Caution
             ),
-            DetectionFailure.RateLimited => new(
+            ServiceFailure.RateLimited => new(
                 "Liiga palju päringuid",
                 "Oota veidi ja proovi uuesti.",
                 Tone.Caution

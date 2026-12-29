@@ -4,15 +4,32 @@ using System.Net.Http.Json;
 
 namespace Automaatkorrektor.Core;
 
+public enum ServiceFailure
+{
+    Timeout,
+    Unavailable,
+    InsecureConnection,
+    RateLimited,
+    SentenceTooLong,
+    TooManyLines,
+    InvalidResponse,
+    ServerError,
+    OtherHttpError,
+}
+
+public sealed class ServiceException(ServiceFailure failure) : Exception(failure.ToString())
+{
+    public ServiceFailure Failure { get; } = failure;
+}
+
 /// <summary>Sends one JSON request at a time: no redirects, cookies, credentials, cache or retries.</summary>
-internal sealed class JsonServiceClient(bool useProxy, TimeSpan timeout, int maximumResponseBytes) : IDisposable
+internal sealed class JsonServiceClient(TimeSpan timeout, int maximumResponseBytes) : IDisposable
 {
     private readonly HttpClient _http = new(
         new SocketsHttpHandler
         {
             AllowAutoRedirect = false,
             UseCookies = false,
-            UseProxy = useProxy,
             Credentials = null,
         }
     )
@@ -21,7 +38,7 @@ internal sealed class JsonServiceClient(bool useProxy, TimeSpan timeout, int max
         MaxResponseContentBufferSize = maximumResponseBytes,
     };
 
-    /// <exception cref="DetectionException">The service did not give a usable answer.</exception>
+    /// <exception cref="ServiceException">The service did not give a usable answer.</exception>
     public async Task<byte[]> PostAsync<T>(string address, T body, CancellationToken cancellation)
     {
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
@@ -41,17 +58,17 @@ internal sealed class JsonServiceClient(bool useProxy, TimeSpan timeout, int max
         }
         catch (OperationCanceledException) when (!cancellation.IsCancellationRequested)
         {
-            throw new DetectionException(DetectionFailure.Timeout);
+            throw new ServiceException(ServiceFailure.Timeout);
         }
         catch (HttpRequestException error)
         {
             cancellation.ThrowIfCancellationRequested();
-            throw new DetectionException(
+            throw new ServiceException(
                 error.HttpRequestError switch
                 {
-                    HttpRequestError.SecureConnectionError => DetectionFailure.InsecureConnection,
-                    HttpRequestError.ConfigurationLimitExceeded => DetectionFailure.InvalidResponse,
-                    _ => DetectionFailure.Unavailable,
+                    HttpRequestError.SecureConnectionError => ServiceFailure.InsecureConnection,
+                    HttpRequestError.ConfigurationLimitExceeded => ServiceFailure.InvalidResponse,
+                    _ => ServiceFailure.Unavailable,
                 }
             );
         }
@@ -66,13 +83,13 @@ internal sealed class JsonServiceClient(bool useProxy, TimeSpan timeout, int max
             case >= 200 and <= 299:
                 return;
             case 413:
-                throw new DetectionException(DetectionFailure.SentenceTooLong);
+                throw new ServiceException(ServiceFailure.SentenceTooLong);
             case 429:
-                throw new DetectionException(DetectionFailure.RateLimited);
+                throw new ServiceException(ServiceFailure.RateLimited);
             case >= 500 and <= 599:
-                throw new DetectionException(DetectionFailure.ServerError);
+                throw new ServiceException(ServiceFailure.ServerError);
             default:
-                throw new DetectionException(DetectionFailure.OtherHttpError);
+                throw new ServiceException(ServiceFailure.OtherHttpError);
         }
     }
 }
