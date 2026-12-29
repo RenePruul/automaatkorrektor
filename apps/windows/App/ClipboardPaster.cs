@@ -30,7 +30,11 @@ internal sealed class ClipboardPaster : IDisposable
 
     public ClipboardPaster()
     {
-        var parameters = new HwndSourceParameters("AutomaatkorrektorClipboard") { ParentWindow = new IntPtr(-3) };
+        var parameters = new HwndSourceParameters("AutomaatkorrektorClipboard")
+        {
+            ParentWindow = new IntPtr(-3),
+            WindowStyle = 0, // The default style is visible and would take focus at startup.
+        };
         _window = new HwndSource(parameters);
         _window.AddHook(OnMessage);
     }
