@@ -30,6 +30,13 @@ saadetakse ainult siis, kui vajutad **Paranda ikkagi**.
 Rakendus muudab sinu teksti ainult siis, kui vajutad **Paranda**, **Paranda kõik** või
 soovituste nägemise ajal kiirklahvi. Parandatud teksti saab ka kopeerida.
 
+### Kui midagi ei tööta
+
+Seadete osas **Teave** on rakenduse versioon ja nupp **Näita vealogi**. Vealogi on ainult sinu
+arvutis failis `%APPDATA%\Automaatkorrektor\errors.log`. Seal on vea aeg, liik ja koht programmis ning
+rakenduse ja Windowsi versioon, aga mitte sinu tekst. Rakendus ei saada seda kuhugi; veast teatades
+saad faili ise kaasa panna.
+
 ## Arendamine
 
 Vajalik on [.NET 10 SDK](https://dotnet.microsoft.com/download).
