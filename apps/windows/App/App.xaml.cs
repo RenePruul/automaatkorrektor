@@ -88,6 +88,7 @@ public partial class App : Application
         _flyout = new FlyoutWindow(_controller, KeyHint);
         _flyout.CheckRequested += OnCheckFromFlyout;
         _flyout.ApplyRequested += OnApplyFromFlyout;
+        _flyout.ApplySuggestionRequested += OnApplySuggestion;
         _flyout.UndoRequested += OnUndoFromFlyout;
         _flyout.SettingsRequested += ShowSettings;
         _flyout.QuitRequested += Shutdown;
@@ -169,7 +170,8 @@ public partial class App : Application
             _suggestionsShownAt = DateTime.UtcNow;
         }
 
-        _wereSuggestionsShown = _controller.State is CheckState.Corrected;
+        // Those left after applying one have been on screen all along.
+        _wereSuggestionsShown = _controller.State is CheckState.Corrected or CheckState.Applying;
     }
 
     /// <summary>The keys that work while suggestions are shown.</summary>
@@ -178,7 +180,7 @@ public partial class App : Application
             " · ",
             new[]
             {
-                _hotkey.IsActive ? $"{_hotkey.Shortcut!.Display} parandab" : null,
+                _hotkey.IsActive ? $"{_hotkey.Shortcut!.Display} parandab{(_controller.Suggestions.Count > 1 ? " kõik" : "")}" : null,
                 _hotkey.IsEscapeActive ? "Esc sulgeb" : null,
             }.OfType<string>()
         );
@@ -193,6 +195,12 @@ public partial class App : Application
     {
         await _foreground.RestoreTargetAsync();
         await _controller.ApplyAsync();
+    }
+
+    private async void OnApplySuggestion(int index)
+    {
+        await _foreground.RestoreTargetAsync();
+        await _controller.ApplySuggestionAsync(index);
     }
 
     private async void OnUndoFromFlyout()

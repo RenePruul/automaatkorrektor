@@ -308,6 +308,146 @@ public sealed class LanguageCheckControllerTests : IDisposable
         Assert.Equal(1, _replacer.Undone);
     }
 
+    private static readonly Dictionary<int, string> Edits = new() { [0] = "arvan", [1] = "et,", [2] = "Tamme" };
+
+    /// <summary>The same three suggestions, which can also be applied one by one.</summary>
+    private static CorrectionResult Separate =>
+        Three with
+        {
+            Applier = accepted =>
+                string.Join(' ', Three.Original.Split(' ').Select((word, i) => accepted.Contains(i) ? Edits[i] : word)),
+        };
+
+    [Fact]
+    public async Task Suggestions_can_be_applied_one_by_one_and_taken_back_together()
+    {
+        Allow();
+        _corrector.Next = Separate;
+        await _controller.CheckAsync();
+        await _controller.ApplySuggestionAsync(1);
+        Assert.Equal(("arvann et Tamm", true), (_replacer.Expected, _replacer.KeepSelected));
+        Assert.Equal(["arvann", "Tamm"], _controller.Suggestions.Select(shown => shown.Suggestion.Before));
+        Assert.Equal("arvan et, Tamme", _controller.CorrectedText);
+        Assert.False(_controller.CanUndo);
+
+        await _controller.ApplySuggestionAsync(1);
+        Assert.Equal("arvann et, Tamm", _replacer.Expected);
+        Assert.Equal([new TextChange(11, 4, "Tamme")], _replacer.Changes);
+
+        await _controller.ApplySuggestionAsync(0);
+        Assert.Equal(("arvann et, Tamme", false), (_replacer.Expected, _replacer.KeepSelected));
+        Assert.Equal(new CheckState.Applied(3, CanUndo: true), _controller.State);
+        await _controller.UndoAsync();
+        Assert.Equal(3, _replacer.UndoneChanges);
+    }
+
+    [Fact]
+    public async Task The_rest_can_be_applied_together_without_dismissed_ones()
+    {
+        Allow();
+        _corrector.Next = Separate;
+        await _controller.CheckAsync();
+        _controller.DismissSuggestion(0);
+        await _controller.ApplySuggestionAsync(1);
+        Assert.Equal(["Tamm"], _controller.Suggestions.Select(shown => shown.Suggestion.Before));
+        await _controller.CheckOrApplyAsync();
+        Assert.Equal("arvann et, Tamm", _replacer.Expected);
+        Assert.Equal(new CheckState.Applied(2, CanUndo: true), _controller.State);
+    }
+
+    [Fact]
+    public async Task Applied_corrections_can_be_taken_back_after_dismissing_the_rest()
+    {
+        Allow();
+        _corrector.Next = Separate;
+        await _controller.CheckAsync();
+        await _controller.ApplySuggestionAsync(0);
+        _controller.DismissSuggestion(0);
+        _controller.DismissSuggestion(1);
+        Assert.Contains("on tekstis", Presentation.For(_controller.State, 0).Detail);
+        Assert.True(_controller.CanUndo);
+        await _controller.UndoAsync();
+        Assert.Equal(new CheckState.Undone(), _controller.State);
+    }
+
+    [Fact]
+    public async Task A_failed_correction_keeps_the_other_suggestions_and_the_undo()
+    {
+        Allow();
+        _corrector.Next = Separate;
+        await _controller.CheckAsync();
+        await _controller.ApplySuggestionAsync(0);
+        _controller.DismissSuggestion(0);
+        _replacer.Problem = SelectionProblem.TextChanged;
+        await _controller.ApplySuggestionAsync(1);
+        Assert.Equal(["Tamm"], _controller.Suggestions.Select(shown => shown.Suggestion.Before));
+        Assert.Contains("vali sama tekst", Presentation.For(_controller.State, 1).Detail);
+
+        _replacer.Problem = null;
+        await _controller.ApplySuggestionAsync(0);
+        Assert.Equal("arvan et Tamm", _replacer.Expected);
+        await _controller.UndoAsync();
+        Assert.Equal(2, _replacer.UndoneChanges);
+    }
+
+    [Fact]
+    public async Task The_shortcut_without_a_selection_keeps_the_suggestions_and_the_undo()
+    {
+        Allow();
+        _corrector.Next = Separate;
+        await _controller.CheckAsync();
+        await _controller.ApplySuggestionAsync(0);
+        _replacer.Problem = SelectionProblem.NoSelection;
+        await _controller.CheckOrApplyAsync();
+        Assert.Equal(2, _controller.Suggestions.Count);
+        Assert.Contains("vali sama tekst", Presentation.For(_controller.State, 2).Detail);
+        Assert.Single(_corrector.Texts);
+
+        _replacer.Problem = null;
+        await _controller.CheckOrApplyAsync();
+        await _controller.UndoAsync();
+        Assert.Equal(3, _replacer.UndoneChanges);
+    }
+
+    [Fact]
+    public async Task A_partly_made_correction_is_not_offered_again()
+    {
+        Allow();
+        _corrector.Next = Separate;
+        await _controller.CheckAsync();
+        _replacer.Problem = SelectionProblem.PartlyChanged;
+        await _controller.ApplySuggestionAsync(0);
+        Assert.Equal(new CheckState.Blocked(SelectionProblem.PartlyChanged), _controller.State);
+    }
+
+    [Fact]
+    public async Task The_user_is_asked_to_select_the_text_again_when_the_selection_is_lost()
+    {
+        Allow();
+        _corrector.Next = Separate;
+        _replacer.LosesSelection = true;
+        await _controller.CheckAsync();
+        await _controller.ApplySuggestionAsync(0);
+        Assert.Equal(2, _controller.Suggestions.Count);
+        Assert.Contains("vali sama tekst", Presentation.For(_controller.State, 2).Detail);
+    }
+
+    [Fact]
+    public async Task The_other_suggestions_stay_visible_while_one_is_applied()
+    {
+        Allow();
+        _corrector.Next = Separate;
+        await _controller.CheckAsync();
+        _replacer.Pending = new TaskCompletionSource();
+        var applying = _controller.ApplySuggestionAsync(0);
+        Assert.IsType<CheckState.Applying>(_controller.State);
+        Assert.Equal(2, _controller.Suggestions.Count);
+        Assert.False(_controller.CanApply);
+        _replacer.Pending.SetResult();
+        await applying;
+        Assert.True(_controller.CanApply);
+    }
+
     [Fact]
     public async Task Undo_is_forgotten_when_the_result_is_closed()
     {
@@ -433,7 +573,7 @@ public sealed class LanguageCheckControllerTests : IDisposable
         public Action? OnRead { get; set; }
         public TaskCompletionSource<string>? Pending { get; set; }
 
-        public Task<string> ReadAsync(CancellationToken cancellation)
+        public Task<string> ReadAsync(CancellationToken cancellation, int maximumLength = SelectedTextReader.MaximumLength)
         {
             Reads++;
             OnRead?.Invoke();
@@ -485,22 +625,44 @@ public sealed class LanguageCheckControllerTests : IDisposable
         public bool CanUndo { get; set; } = true;
         public int Undone { get; private set; }
 
-        public async Task<Func<Task>?> ReplaceAsync(string expectedText, IReadOnlyList<TextChange> changes, CancellationToken cancellation)
+        public bool KeepSelected { get; private set; }
+
+        public bool LosesSelection { get; set; }
+
+        public async Task<Replacement> ReplaceAsync(
+            string expectedText,
+            IReadOnlyList<TextChange> changes,
+            bool keepSelected,
+            CancellationToken cancellation
+        )
         {
-            (Expected, Changes) = (expectedText, changes);
+            (Expected, Changes, KeepSelected) = (expectedText, changes, keepSelected);
             if (Problem is { } problem)
             {
                 throw new SelectionException(problem);
             }
 
             await (Pending?.Task ?? Task.CompletedTask);
-            return CanUndo ? UndoAsync : null;
+            return new Replacement(CanUndo ? new FakeUndo(this, changes.Count) : null, keepSelected && !LosesSelection);
         }
 
-        private Task UndoAsync()
+        public int UndoneChanges { get; private set; }
+
+        private sealed class FakeUndo(FakeReplacer replacer, int changes) : ITextUndo
         {
-            Undone++;
-            return UndoProblem is { } problem ? throw new SelectionException(problem) : PendingUndo?.Task ?? Task.CompletedTask;
+            private int Changes => changes;
+
+            public Task RunAsync()
+            {
+                replacer.Undone++;
+                replacer.UndoneChanges = changes;
+                return replacer.UndoProblem is { } problem
+                    ? throw new SelectionException(problem)
+                    : replacer.PendingUndo?.Task ?? Task.CompletedTask;
+            }
+
+            public ITextUndo Including(ITextUndo previous) =>
+                new FakeUndo(replacer, changes + ((FakeUndo)previous).Changes);
         }
     }
 }

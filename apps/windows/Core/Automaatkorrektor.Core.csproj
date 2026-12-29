@@ -6,4 +6,9 @@
     <EmbeddedResource Include="Model/language-model.br" LogicalName="Automaatkorrektor.Core.Model.language-model.br" />
     <None Include="Model/py3langid-LICENSE.txt" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Automaatkorrektor.Tests" />
+  </ItemGroup>
+
 </Project>

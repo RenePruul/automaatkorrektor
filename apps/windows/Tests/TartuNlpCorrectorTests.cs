@@ -66,6 +66,37 @@ public class TartuNlpCorrectorTests
         );
     }
 
+    [Fact]
+    public async Task Applying_one_suggestion_renews_the_context_of_the_others()
+    {
+        const string First = "Ma arvann et se on hea. ";
+        const string Second = "Ta tuleb homme koolis.";
+        using var server = new LoopbackServer(
+            200,
+            Response(
+                Sentence(
+                    First,
+                    "Ma arvan et see on hea. ",
+                    Change("arvann", "arvan", 3, 9, 3, 8),
+                    Change("se", "see", 13, 15, 12, 15)
+                ),
+                Sentence(Second, "Ta tuleb homme kooli.", Change("koolis", "kooli", 15, 21, 15, 20))
+            )
+        );
+        var rest = (await Correct(server, First + Second)).After(0, [1, 2])!;
+        Assert.Equal("Ma arvan et se on hea. Ta tuleb homme koolis.", rest.Original);
+        Assert.Equal(
+            [new SuggestionContext("Ma arvan et ", "se", " on hea."), new SuggestionContext("Ta tuleb homme ", "koolis", ".")],
+            rest.Suggestions.Select(suggestion => suggestion.Context)
+        );
+
+        var last = rest.After(1, [0])!;
+        Assert.Equal("Ma arvan et se on hea. Ta tuleb homme kooli.", last.Original);
+        Assert.Equal("Ma arvan et see on hea. Ta tuleb homme kooli.", last.CorrectedText);
+        Assert.Equal([new TextChange(12, 2, "see")], last.ChangesFor([0]));
+        Assert.Equal(new SuggestionContext("Ma arvan et ", "se", " on hea."), Assert.Single(last.Suggestions).Context);
+    }
+
     [Theory]
     [InlineData("Tere", 0, 4, null, null)]
     [InlineData("üks\r\nkaks kolm\r\nneli", 5, 9, "", " kolm")]
@@ -408,7 +439,7 @@ public class TartuNlpCorrectorTests
     }
 
     private static IEnumerable<Suggestion> WithoutContext(CorrectionResult result) =>
-        result.Suggestions.Select(suggestion => suggestion with { Context = null });
+        result.Suggestions.Select(suggestion => suggestion with { Context = null, Place = null });
 
     private static async Task<CorrectionResult> Correct(LoopbackServer server, string text)
     {

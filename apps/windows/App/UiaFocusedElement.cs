@@ -14,7 +14,7 @@ internal sealed class UiaFocusedElement(AutomationElement element) : IFocusedEle
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData)
     );
 
-    private const string Firefox = "Gecko";
+    public const string Firefox = "Gecko";
     private const string Chrome = "Chrome";
     private readonly AutomationElement _element = element;
 

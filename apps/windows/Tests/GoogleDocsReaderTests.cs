@@ -69,6 +69,14 @@ public class GoogleDocsReaderTests
     }
 
     [Fact]
+    public async Task A_longer_text_can_be_allowed_for_checking_a_correction()
+    {
+        var text = new string('a', SelectedTextReader.MaximumLength + 2);
+        var reader = new GoogleDocsReader(new OtherFields(), _ => Task.FromResult(true), () => true, new FakeCopier(text));
+        Assert.Equal(text, await reader.ReadAsync(CancellationToken.None, text.Length));
+    }
+
+    [Fact]
     public async Task Text_is_dropped_when_focus_leaves_the_document() =>
         await AssertProblem(
             SelectionProblem.FocusChanged,
@@ -91,7 +99,7 @@ public class GoogleDocsReaderTests
 
     private sealed class OtherFields : ISelectionReader
     {
-        public Task<string> ReadAsync(CancellationToken cancellation) => Task.FromResult("väli");
+        public Task<string> ReadAsync(CancellationToken cancellation, int maximumLength = SelectedTextReader.MaximumLength) => Task.FromResult("väli");
     }
 
     private sealed class FakeCopier(string? text) : ISelectionCopier

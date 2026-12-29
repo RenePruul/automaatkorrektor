@@ -27,6 +27,7 @@ public sealed record Presentation(string Title, string Detail, Tone Tone)
                 Tone.Caution
             ),
             (CheckState.Correcting, _) => new("Otsin parandusi", "Pikema teksti puhul võtab see kauem aega…", Tone.Progress),
+            (CheckState.Applying { Rest: { Suggestions.Count: var left } }, _) => ForSuggestions(left),
             (CheckState.Applying, _) => new("Parandan teksti", "Parandused lisatakse valitud teksti…", Tone.Progress),
             (CheckState.Applied { CanUndo: true }, _) => new(
                 "Tekst on parandatud",
@@ -40,6 +41,11 @@ public sealed record Presentation(string Title, string Detail, Tone Tone)
                 "Tagasi võtmiseks vajuta rakenduses Ctrl + Z.",
                 Tone.Success
             ),
+            (CheckState.Corrected { AlreadyApplied: > 0 }, 0) => new(
+                "Kõik soovitused on läbi vaadatud",
+                "Tehtud parandused on tekstis.",
+                Tone.Success
+            ),
             (CheckState.Corrected { Result.Suggestions.Count: > 0 }, 0) => new(
                 "Kõik soovitused on läbi vaadatud",
                 "Teksti ei muudetud.",
@@ -50,22 +56,35 @@ public sealed record Presentation(string Title, string Detail, Tone Tone)
                 "Korrektoril ei ole sellele tekstile soovitusi.",
                 Tone.Success
             ),
-            (CheckState.Corrected { Result.Suggestions.Count: var total }, var visible) => new(
-                (visible ?? total) == 1 ? "1 parandussoovitus" : $"{visible ?? total} parandussoovitust",
-                "Korrektor võib eksida. Vaata soovitused enne kasutamist üle.",
-                Tone.Caution
-            ),
+            (CheckState.Corrected { Problem: { } problem, Result.Suggestions.Count: var total }, var visible) =>
+                ForSuggestions(visible ?? total) with
+                {
+                    Detail = problem
+                        is SelectionProblem.NoSelection
+                            or SelectionProblem.ReselectionNeeded
+                            or SelectionProblem.TextChanged
+                        ? "Jätkamiseks vali sama tekst uuesti."
+                        : ForProblem(problem).Detail,
+                },
+            (CheckState.Corrected { Result.Suggestions.Count: var total }, var visible) => ForSuggestions(visible ?? total),
             (CheckState.CorrectionFailed { Failure: var failure }, _) => ForCorrectionFailure(failure),
             _ => new(
                 "Automaatkorrektor on valmis",
                 """
                 1. Vali tekst, mida soovid parandada.
                 2. Vajuta kiirklahvi või „Paranda valitud tekst“.
-                3. Vaata soovitused üle ja vajuta „Paranda tekstis“.
+                3. Paranda soovitused ükshaaval või kõik korraga.
                 """,
                 Tone.Success
             ),
         };
+
+    private static Presentation ForSuggestions(int count) =>
+        new(
+            count == 1 ? "1 parandussoovitus" : $"{count} parandussoovitust",
+            count == 1 ? "Korrektor võib eksida. Vaata see üle." : "Korrektor võib eksida. Vaata need üle.",
+            Tone.Caution
+        );
 
     private static Presentation ForProblem(SelectionProblem problem) =>
         problem switch
