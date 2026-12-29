@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Interop;
@@ -10,10 +11,14 @@ public partial class App : Application
     /// <summary>Lets tests run with their own settings, also beside the user's copy.</summary>
     private const string DataDirectoryVariable = "AUTOMAATKORREKTOR_DATA_DIR";
 
+    /// <summary>Closes the running copy. The installer uses it before it replaces or removes the files.</summary>
+    private const string QuitArgument = "--quit";
+
     /// <summary>A second press right after the result appears was meant for the check, not for applying.</summary>
     private static readonly TimeSpan UnseenTime = TimeSpan.FromMilliseconds(700);
 
     private Mutex? _singleInstance;
+    private EventWaitHandle _quitSignal = null!;
     private SettingsStore _settings = null!;
     private TartuNlpCorrector _corrector = null!;
     private ClipboardPaster _paster = null!;
@@ -32,6 +37,13 @@ public partial class App : Application
         base.OnStartup(e);
         var testDirectory = Environment.GetEnvironmentVariable(DataDirectoryVariable);
         var instanceName = testDirectory is null ? "ee.elle.Automaatkorrektor" : "ee.elle.Automaatkorrektor.Test";
+        var quitName = @"Local\" + instanceName + ".Quit";
+        if (e.Args.Contains(QuitArgument))
+        {
+            Shutdown(TryQuitRunningCopy(quitName) ? 0 : 1);
+            return;
+        }
+
         _autostart = new Autostart(testDirectory is null ? "Automaatkorrektor" : "Automaatkorrektor.Test");
         var isAutostarted = e.Args.Contains(Autostart.Argument);
         _singleInstance = new Mutex(true, @"Local\" + instanceName, out var isFirst);
@@ -50,6 +62,15 @@ public partial class App : Application
             Shutdown();
             return;
         }
+
+        _quitSignal = new EventWaitHandle(false, EventResetMode.AutoReset, quitName);
+        ThreadPool.RegisterWaitForSingleObject(
+            _quitSignal,
+            (_, _) => Dispatcher.BeginInvoke(new Action(Shutdown)),
+            null,
+            Timeout.Infinite,
+            executeOnlyOnce: true
+        );
 
         var directory =
             testDirectory
@@ -120,10 +141,66 @@ public partial class App : Application
             _hotkey.Dispose();
             _corrector.Dispose();
             _paster.Dispose();
+            _quitSignal.Dispose();
             _singleInstance.Dispose();
         }
 
         base.OnExit(e);
+    }
+
+    /// <returns>False when a copy still keeps the files in use.</returns>
+    private static bool TryQuitRunningCopy(string quitName)
+    {
+        EventWaitHandle? signal;
+        try
+        {
+            if (!EventWaitHandle.TryOpenExisting(quitName, out signal))
+            {
+                return true;
+            }
+        }
+        catch (UnauthorizedAccessException)
+        {
+            return false; // That copy was started as an administrator.
+        }
+
+        // Only the copy in the same folder keeps the files in use.
+        var copies = Process
+            .GetProcessesByName(Path.GetFileNameWithoutExtension(Environment.ProcessPath))
+            .Where(process => process.Id != Environment.ProcessId && IsSameProgram(process))
+            .ToList();
+        using (signal)
+        {
+            signal.Set();
+        }
+
+        return copies.TrueForAll(process => process.WaitForExit(TimeSpan.FromSeconds(5)) || TryEnd(process));
+    }
+
+    /// <summary>Ends a copy that has stopped responding, which the user could only do in Task Manager.</summary>
+    private static bool TryEnd(Process process)
+    {
+        try
+        {
+            process.Kill();
+            return process.WaitForExit(TimeSpan.FromSeconds(5));
+        }
+        catch (Exception error) when (error is System.ComponentModel.Win32Exception or InvalidOperationException)
+        {
+            return process.HasExited;
+        }
+    }
+
+    private static bool IsSameProgram(Process process)
+    {
+        try
+        {
+            return string.Equals(process.MainModule?.FileName, Environment.ProcessPath, StringComparison.OrdinalIgnoreCase);
+        }
+        catch (Exception error) when (error is System.ComponentModel.Win32Exception or InvalidOperationException)
+        {
+            return false; // It has ended or belongs to another user.
+        }
     }
 
     private void ToggleFlyout()
