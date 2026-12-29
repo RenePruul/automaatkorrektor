@@ -324,6 +324,18 @@ public sealed class LanguageCheckControllerTests : IDisposable
     }
 
     [Fact]
+    public async Task Suggestions_stay_when_the_text_must_be_copied_instead()
+    {
+        Allow();
+        _corrector.Next = Three;
+        await _controller.CheckAsync();
+        _replacer.Problem = SelectionProblem.CannotReplace;
+        await _controller.ApplyAsync();
+        Assert.NotNull(_controller.CorrectedText);
+        Assert.Contains("Kopeeri", Presentation.For(_controller.State, 1).Detail);
+    }
+
+    [Fact]
     public async Task A_new_check_waits_until_the_replacement_is_done()
     {
         Allow();

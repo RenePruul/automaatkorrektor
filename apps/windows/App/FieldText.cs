@@ -31,6 +31,7 @@ internal static class FieldText
 {
     private const int MaximumLength = 200_000;
     private static readonly TimeSpan ChangeTimeout = TimeSpan.FromSeconds(1);
+    private static readonly TimeSpan PasteTimeout = TimeSpan.FromSeconds(2);
 
     /// <summary>
     /// Whether the texts are the same to the user. Browsers turn non-breaking spaces, which Gmail
@@ -83,6 +84,66 @@ internal static class FieldText
         }
 
         return null;
+    }
+
+    /// <summary>
+    /// Waits until a pasted change is in the field. A web page can ignore a paste into a part that
+    /// cannot be edited, such as a mention of a person, or put the text in a wrong place. The
+    /// browsers do not tell which parts those are, so a wrong change is taken back.
+    /// </summary>
+    /// <param name="previous">The text of the field before the paste.</param>
+    /// <param name="before">What it should have been, and <paramref name="after"/> what it should become.</param>
+    /// <exception cref="SelectionException">CannotReplace when the text is as before, otherwise PartlyChanged.</exception>
+    public static void RequireChange(IntPtr window, AutomationElement element, string previous, string before, string after)
+    {
+        if (after.Length > MaximumLength)
+        {
+            return; // The field can no longer be read.
+        }
+
+        const int SettledReads = 10;
+        var deadline = DateTime.UtcNow + PasteTimeout;
+        string? last = null;
+        string? wrong = null; // What the paste left, before the user could type anything.
+        for (var equalReads = 0; equalReads < SettledReads && DateTime.UtcNow < deadline; Thread.Sleep(40))
+        {
+            var text = ReadAll(element);
+            if (text is not null && text != previous && PasteCheck.IsMade(before, after, text))
+            {
+                return;
+            }
+
+            // A change that has not come yet is waited for longer than a wrong one.
+            equalReads = text == last && text != previous ? equalReads + 1 : 0;
+            wrong ??= equalReads >= 2 ? text : null;
+            last = text;
+        }
+
+        if (last != previous && !TryTakeBack())
+        {
+            throw new SelectionException(SelectionProblem.PartlyChanged);
+        }
+
+        throw new SelectionException(SelectionProblem.CannotReplace);
+
+        // Ctrl+Z could otherwise remove what the user typed meanwhile, here or in another field.
+        bool TryTakeBack()
+        {
+            try
+            {
+                if (wrong is null || ReadAll(element) != wrong || !Automation.Compare(AutomationElement.FocusedElement, element))
+                {
+                    return false;
+                }
+
+                ClipboardPaster.PressUndo(window);
+                return IsSame(WaitForChange(element, wrong, settledReads: 2), previous);
+            }
+            catch (Exception)
+            {
+                return false;
+            }
+        }
     }
 
     /// <summary>Selects the part with the given text before and after it.</summary>

@@ -334,38 +334,91 @@ internal sealed class SelectionReplacer(
             throw new SelectionException(SelectionProblem.CannotReplace);
         }
 
+        // Later changes first keep earlier positions valid.
+        List<TextChange> inOrder =
+        [
+            .. ranges is null
+                ? changes.OrderBy(change => change.Start)
+                : changes.OrderByDescending(change => change.Start),
+        ];
+        var done = 0;
         var steps = ranges is null
             ? KeyboardSteps(expectedText, changes, out _)
             : changes
                 .Zip(ranges)
-                .OrderByDescending(pair => pair.First.Start) // Later changes first keep earlier positions valid.
+                .OrderByDescending(pair => pair.First.Start)
                 .Select(pair => new PasteStep(() => SelectExactly(element, pair.Second, expectedText, pair.First), pair.First.Text))
                 .ToList();
         try
         {
-            paster.Paste(window, steps);
+            paster.Paste(window, [.. steps.Select(Checked)]);
         }
-        catch (SelectionException error) when (error.Problem != SelectionProblem.PartlyChanged)
+        catch (SelectionException error) when (isWholeField || error.Problem != SelectionProblem.PartlyChanged)
         {
             // Looking for a word moved the selection.
             _ = isWholeField
-                ? FieldText.TrySetCaret(element, caret)
+                ? FieldText.TrySetCaret(element, CaretAfter(inOrder.Take(done)))
                 : FieldText.TrySelect(element, textBefore, textAfter, expectedText);
             throw;
         }
 
         return Finish(undo => FieldText.PressUndo(undo.Window, undo.Before, undo.After, undo.Replaced.Count));
 
+        PasteStep Checked(PasteStep step)
+        {
+            string? previous = null;
+            return step with
+            {
+                Select = () =>
+                {
+                    step.Select?.Invoke();
+                    previous = FieldText.ReadAll(element);
+                },
+                Check = () =>
+                {
+                    if (previous is not null && WholeText(done) is { } earlier && WholeText(done + 1) is { } expected)
+                    {
+                        FieldText.RequireChange(window, element, previous, earlier, expected);
+                    }
+
+                    done++;
+                },
+            };
+        }
+
+        // What the field should hold after the first changes; null when that is not known.
+        string? WholeText(int made)
+        {
+            var (first, last) = isWholeField ? (0, 0) : (textBefore, textAfter);
+            if (before is null || first < 0 || last < 0 || first + last > before.Length)
+            {
+                return null;
+            }
+
+            var (start, end) = (before[..first], before[^last..]);
+            return PasteCheck.Words(start + expectedText + end) == PasteCheck.Words(before)
+                ? start + TextChange.ApplyAll(expectedText, [.. inOrder.Take(made)]) + end
+                : null;
+        }
+
+        // Changes before the caret move it along with the text around it.
+        CaretPlace CaretAfter(IEnumerable<TextChange> made) =>
+            caret.Offset < 0
+                ? caret
+                : caret with
+                {
+                    Offset =
+                        caret.Offset
+                        + made.Where(change => change.End - AddedBreaks(pieces, change.End) <= caret.Offset)
+                            .Sum(change => change.Text.Length - change.Length),
+                };
+
         Replacement Finish(Action<TextUndo> run)
         {
             var after = before is null ? null : FieldText.WaitForChange(element, before, settledReads: 4);
             if (isWholeField)
             {
-                // Changes before the caret move it along with the text around it.
-                var growth = changes
-                    .Where(change => change.End - AddedBreaks(pieces, change.End) <= caret.Offset)
-                    .Sum(change => change.Text.Length - change.Length);
-                FieldText.TrySetCaret(element, caret.Offset < 0 ? caret : caret with { Offset = caret.Offset + growth });
+                FieldText.TrySetCaret(element, CaretAfter(changes));
             }
 
             var isSelected = isWholeField || keepSelected && FieldText.TrySelect(element, textBefore, textAfter, corrected);
