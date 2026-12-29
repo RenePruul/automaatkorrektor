@@ -22,6 +22,7 @@ internal sealed class SelectionReplacer(
         string expectedText,
         IReadOnlyList<TextChange> changes,
         bool keepSelected,
+        bool isWholeField,
         CancellationToken cancellation
     )
     {
@@ -30,9 +31,12 @@ internal sealed class SelectionReplacer(
         {
             // Earlier corrections may have made the text longer than what can be checked at once.
             var maximumLength = Math.Max(SelectedTextReader.MaximumLength, expectedText.Length);
-            current = await reader.ReadAsync(cancellation, maximumLength);
+            current = isWholeField
+                ? await reader.ReadFieldAsync(cancellation, maximumLength)
+                : await reader.ReadAsync(cancellation, maximumLength);
         }
-        catch (SelectionException error) when (error.Problem is SelectionProblem.TooLong)
+        catch (SelectionException error)
+            when (error.Problem is SelectionProblem.TooLong || (isWholeField && error.Problem is SelectionProblem.NoSelection))
         {
             throw new SelectionException(SelectionProblem.TextChanged);
         }
@@ -73,7 +77,7 @@ internal sealed class SelectionReplacer(
                         return new Replacement(undo, isSelected);
                     }
 
-                    return ReplaceInField(window, expectedText, changes, corrected, keepSelected);
+                    return ReplaceInField(window, expectedText, changes, corrected, keepSelected, isWholeField);
                 }
                 catch (Exception error) when (error is not SelectionException)
                 {
@@ -274,7 +278,8 @@ internal sealed class SelectionReplacer(
         string expectedText,
         IReadOnlyList<TextChange> changes,
         string corrected,
-        bool keepSelected
+        bool keepSelected,
+        bool isWholeField
     )
     {
         AutomationElement element;
@@ -295,6 +300,19 @@ internal sealed class SelectionReplacer(
 
         var before = FieldText.ReadAll(element);
         var (textBefore, textAfter) = LengthsAround(element, selection);
+        var caret = CaretPlace.At(selection, textBefore);
+        if (isWholeField)
+        {
+            selection = ((TextPattern)element.GetCurrentPattern(TextPattern.Pattern)).DocumentRange;
+        }
+
+        IReadOnlyList<SelectionPiece> pieces = [];
+        if (isWholeField && IsEditor(element))
+        {
+            ReplacePartInEditor(element, selection, caret, expectedText, corrected);
+            return Finish(UndoInEditor);
+        }
+
         if (TryReplaceInEditor(element, corrected))
         {
             return Finish(UndoInEditor);
@@ -306,8 +324,16 @@ internal sealed class SelectionReplacer(
             throw new SelectionException(SelectionProblem.TextChanged);
         }
 
+        pieces = read.Pieces;
+
         // Without exact ranges, pasting the whole selection would lose its formatting.
         var ranges = Locate(read.Pieces, expectedText, changes);
+        if (isWholeField && ranges is null && !FieldText.Select(element, selection))
+        {
+            FieldText.TrySetCaret(element, caret);
+            throw new SelectionException(SelectionProblem.CannotReplace);
+        }
+
         var steps = ranges is null
             ? KeyboardSteps(expectedText, changes, out _)
             : changes
@@ -321,7 +347,10 @@ internal sealed class SelectionReplacer(
         }
         catch (SelectionException error) when (error.Problem != SelectionProblem.PartlyChanged)
         {
-            FieldText.TrySelect(element, textBefore, textAfter, expectedText); // Looking for a word moved the selection.
+            // Looking for a word moved the selection.
+            _ = isWholeField
+                ? FieldText.TrySetCaret(element, caret)
+                : FieldText.TrySelect(element, textBefore, textAfter, expectedText);
             throw;
         }
 
@@ -330,7 +359,16 @@ internal sealed class SelectionReplacer(
         Replacement Finish(Action<TextUndo> run)
         {
             var after = before is null ? null : FieldText.WaitForChange(element, before, settledReads: 4);
-            var isSelected = keepSelected && FieldText.TrySelect(element, textBefore, textAfter, corrected);
+            if (isWholeField)
+            {
+                // Changes before the caret move it along with the text around it.
+                var growth = changes
+                    .Where(change => change.End - AddedBreaks(pieces, change.End) <= caret.Offset)
+                    .Sum(change => change.Text.Length - change.Length);
+                FieldText.TrySetCaret(element, caret.Offset < 0 ? caret : caret with { Offset = caret.Offset + growth });
+            }
+
+            var isSelected = isWholeField || keepSelected && FieldText.TrySelect(element, textBefore, textAfter, corrected);
 
             // The change could not be waited for in a very long field, so it may not be there yet.
             var deadline = DateTime.UtcNow + EditorTimeout;
@@ -342,9 +380,63 @@ internal sealed class SelectionReplacer(
 
             string[] replaced = [.. changes.Select(change => expectedText.Substring(change.Start, change.Length))];
             return new Replacement(
-                before is null || after is null ? null : new TextUndo(window, before, after, replaced, run),
+                before is null || after is null ? null : new TextUndo(
+                        window,
+                        before,
+                        after,
+                        replaced,
+                        run,
+                        isWholeField && caret.Offset >= 0 ? caret : null
+                    ),
                 isSelected
             );
+        }
+    }
+
+    /// <summary>
+    /// How many line breaks before the position were added by <see cref="SelectionPieces"/> and are
+    /// not in the text that the field itself gives.
+    /// </summary>
+    private static int AddedBreaks(IReadOnlyList<SelectionPiece> pieces, int position)
+    {
+        var before = pieces.TakeWhile(piece => piece.Offset <= position).ToList();
+        return before.Count == 0 ? 0 : before[^1].Offset - before.SkipLast(1).Sum(piece => piece.Length);
+    }
+
+    /// <summary>
+    /// Replaces only the part of the text that changes. Selecting all of it could leave everything
+    /// selected after a failure, and in the Notepad of Windows 11 it could add a line to the end.
+    /// </summary>
+    private static void ReplacePartInEditor(
+        AutomationElement element,
+        TextPatternRange all,
+        CaretPlace caret,
+        string expectedText,
+        string corrected
+    )
+    {
+        if (TextChange.Between(expectedText, corrected) is not { } change)
+        {
+            return;
+        }
+
+        var part = FieldText.Find(all, change.Start, change.Length);
+        if (part is null || !FieldText.IsSame(part.GetText(-1), expectedText.Substring(change.Start, change.Length)))
+        {
+            throw new SelectionException(SelectionProblem.CannotReplace);
+        }
+
+        try
+        {
+            if (!FieldText.Select(element, part) || !TryReplaceInEditor(element, change.Text))
+            {
+                throw new SelectionException(SelectionProblem.CannotReplace);
+            }
+        }
+        catch (Exception)
+        {
+            FieldText.TrySetCaret(element, caret);
+            throw;
         }
     }
 
@@ -397,21 +489,24 @@ internal sealed class SelectionReplacer(
         }
     }
 
+    private static bool IsEditor(AutomationElement element)
+    {
+        var current = element.Current;
+        return current.NativeWindowHandle != 0
+            && (current.ClassName == "Edit" || current.ClassName.StartsWith("RichEdit", StringComparison.Ordinal));
+    }
+
     /// <summary>Windows edit controls replace their selection as one step that Ctrl+Z undoes.</summary>
     private static bool TryReplaceInEditor(AutomationElement element, string corrected)
     {
-        var current = element.Current;
-        var isEditor =
-            current.NativeWindowHandle != 0
-            && (current.ClassName == "Edit" || current.ClassName.StartsWith("RichEdit", StringComparison.Ordinal));
-        if (!isEditor)
+        if (!IsEditor(element))
         {
             return false;
         }
 
         const uint AbortIfHung = 2;
         var sent = NativeMethods.SendMessageTimeout(
-            new IntPtr(current.NativeWindowHandle),
+            new IntPtr(element.Current.NativeWindowHandle),
             NativeMethods.EmReplaceSel,
             new IntPtr(1), // The change can be undone.
             corrected,

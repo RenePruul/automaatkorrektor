@@ -42,6 +42,9 @@ public interface ISelectionReader
 {
     /// <param name="maximumLength">A longer text is refused.</param>
     Task<string> ReadAsync(CancellationToken cancellation, int maximumLength = SelectedTextReader.MaximumLength);
+
+    /// <summary>Reads all text of the focused field, but only while nothing is selected in it.</summary>
+    Task<string> ReadFieldAsync(CancellationToken cancellation, int maximumLength = SelectedTextReader.MaximumLength);
 }
 
 /// <summary>Takes back corrections that were put into a text.</summary>
@@ -66,11 +69,15 @@ public interface ITextReplacer
     /// checking that exactly that text is still selected.
     /// </summary>
     /// <param name="keepSelected">Selects the changed text again, so that more changes can follow.</param>
+    /// <param name="isWholeField">
+    /// The text is all text of the field. It is then not selected, and the caret stays in its place.
+    /// </param>
     /// <exception cref="SelectionException">Nothing was changed, or the text changed meanwhile.</exception>
     Task<Replacement> ReplaceAsync(
         string expectedText,
         IReadOnlyList<TextChange> changes,
         bool keepSelected,
+        bool isWholeField,
         CancellationToken cancellation
     );
 }
@@ -85,6 +92,9 @@ public interface IFocusedElement
 
     /// <summary>The single selected range, or null when there is none or more than one.</summary>
     ISelectedRange? GetSelection();
+
+    /// <summary>All text, or null when something is selected or the element is not a field for writing.</summary>
+    ISelectedRange? GetAll();
     bool IsSameAs(IFocusedElement other);
 }
 
@@ -105,11 +115,21 @@ public sealed class SelectedTextReader(Func<IFocusedElement?> focusedElement, Ti
     public const int MaximumLength = 10_000;
     private readonly TimeSpan _timeout = timeout ?? TimeSpan.FromSeconds(2);
 
-    public async Task<string> ReadAsync(CancellationToken cancellation, int maximumLength = MaximumLength)
+    public Task<string> ReadAsync(CancellationToken cancellation, int maximumLength = MaximumLength) =>
+        ReadAsync(element => element.GetSelection(), maximumLength, cancellation);
+
+    public Task<string> ReadFieldAsync(CancellationToken cancellation, int maximumLength = MaximumLength) =>
+        ReadAsync(element => element.GetAll(), maximumLength, cancellation);
+
+    private async Task<string> ReadAsync(
+        Func<IFocusedElement, ISelectedRange?> getRange,
+        int maximumLength,
+        CancellationToken cancellation
+    )
     {
         // A hung target application must not block the caller, so use a dedicated thread.
         var read = Task.Factory.StartNew(
-            () => Read(maximumLength),
+            () => Read(getRange, maximumLength),
             cancellation,
             TaskCreationOptions.LongRunning,
             TaskScheduler.Default
@@ -124,7 +144,7 @@ public sealed class SelectedTextReader(Func<IFocusedElement?> focusedElement, Ti
         }
     }
 
-    private string Read(int maximumLength)
+    private string Read(Func<IFocusedElement, ISelectedRange?> getRange, int maximumLength)
     {
         var element = focusedElement();
         Require(element is not null, SelectionProblem.UnsupportedField);
@@ -133,7 +153,7 @@ public sealed class SelectedTextReader(Func<IFocusedElement?> focusedElement, Ti
         Require(!element.IsPassword, SelectionProblem.PasswordField);
         Require(element.IsFocusedTextField, SelectionProblem.UnsupportedField);
 
-        var range = element.GetSelection();
+        var range = getRange(element);
         Require(range is { IsEmpty: false }, SelectionProblem.NoSelection);
         Require(!range!.IsReadOnly, SelectionProblem.UnsupportedField);
 

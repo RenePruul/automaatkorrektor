@@ -167,6 +167,11 @@ public partial class SettingsWindow : Window
             Shortcut = _shortcut,
             CopyFromGoogleDocs = GoogleDocsToggle.IsChecked == true,
             AllowCorrections = CorrectionsToggle.IsChecked == true,
+
+            // Turning it on here accepts the description next to it. An earlier consent stays as it was.
+            AllowWholeField =
+                CorrectionsToggle.IsChecked == true
+                && (_settings.Current.AllowWholeField || !_settings.Current.AllowCorrections),
             PersonalWords = _settings.Current.Dictionary.WithChanges(_loadedWords, _words),
         };
         if (!TrySave(updated))

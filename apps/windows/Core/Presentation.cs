@@ -14,7 +14,7 @@ public sealed record Presentation(string Title, string Detail, Tone Tone)
     public static Presentation For(CheckState state, int? shown = null) =>
         (state, shown) switch
         {
-            (CheckState.Checking, _) => new("Loen teksti", "Valitud tekst loetakse ja kontrollitakse…", Tone.Progress),
+            (CheckState.Checking, _) => new("Loen teksti", "Teksti loetakse ja kontrollitakse…", Tone.Progress),
             (CheckState.OtherLanguage, _) => new(
                 "Tekst ei ole eesti keeles",
                 "Korrektor parandab eestikeelset teksti ja võib muu keele eesti keelde tõlkida.",
@@ -23,12 +23,12 @@ public sealed record Presentation(string Title, string Detail, Tone Tone)
             (CheckState.Blocked { Problem: var problem }, _) => ForProblem(problem),
             (CheckState.CorrectionConsentRequired, _) => new(
                 "Korrektor vajab luba",
-                "Paranduste saamiseks saadetakse valitud tekst Tartu Ülikooli teenusele api.tartunlp.ai.",
+                "Valitud tekst saadetakse Tartu Ülikooli teenusele api.tartunlp.ai. Kui midagi pole valitud, saadetakse kogu välja tekst.",
                 Tone.Caution
             ),
             (CheckState.Correcting, _) => new("Otsin parandusi", "Pikema teksti puhul võtab see kauem aega…", Tone.Progress),
             (CheckState.Applying { Rest: { Suggestions.Count: var left } }, _) => ForSuggestions(left),
-            (CheckState.Applying, _) => new("Parandan teksti", "Parandused lisatakse valitud teksti…", Tone.Progress),
+            (CheckState.Applying, _) => new("Parandan teksti", "Parandused lisatakse teksti…", Tone.Progress),
             (CheckState.Applied { CanUndo: true }, _) => new(
                 "Tekst on parandatud",
                 "Kui tulemus ei sobi, võta parandused tagasi.",
@@ -56,6 +56,11 @@ public sealed record Presentation(string Title, string Detail, Tone Tone)
                 "Korrektoril ei ole sellele tekstile soovitusi.",
                 Tone.Success
             ),
+            (CheckState.Corrected { IsWholeField: true, Problem: SelectionProblem.TextChanged, Result.Suggestions.Count: var total }, var visible) =>
+                ForSuggestions(visible ?? total) with
+                {
+                    Detail = "Tekst on muutunud. Kontrolli see uuesti.",
+                },
             (CheckState.Corrected { Problem: { } problem, Result.Suggestions.Count: var total }, var visible) =>
                 ForSuggestions(visible ?? total) with
                 {
@@ -71,8 +76,8 @@ public sealed record Presentation(string Title, string Detail, Tone Tone)
             _ => new(
                 "Automaatkorrektor on valmis",
                 """
-                1. Vali tekst, mida soovid parandada.
-                2. Vajuta kiirklahvi või „Paranda valitud tekst“.
+                1. Klõpsa tekstiväljal või vali osa tekstist.
+                2. Vajuta kiirklahvi või „Paranda tekst“.
                 3. Paranda soovitused ükshaaval või kõik korraga.
                 """,
                 Tone.Success
@@ -89,15 +94,15 @@ public sealed record Presentation(string Title, string Detail, Tone Tone)
     private static Presentation ForProblem(SelectionProblem problem) =>
         problem switch
         {
-            SelectionProblem.NoSelection => new("Teksti pole valitud", "Vali tekst, mida soovid parandada.", Tone.Caution),
+            SelectionProblem.NoSelection => new("Teksti ei leitud", "Klõpsa tekstiväljal või vali tekst, mida soovid parandada.", Tone.Caution),
             SelectionProblem.ReselectionNeeded => new(
                 "Vali tekst uuesti",
-                "Brauser on nüüd valmis. Vali tekst uuesti ja proovi veel kord.",
+                "Brauser on nüüd valmis. Vali tekst uuesti. Kogu välja parandamiseks vajuta kohe kiirklahvi.",
                 Tone.Caution
             ),
             SelectionProblem.TooLong => new(
-                "Valik on liiga pikk",
-                "Korraga saab parandada kuni 10 000 märki.",
+                "Tekst on liiga pikk",
+                "Korraga saab parandada kuni 10 000 märki. Vali lühem osa.",
                 Tone.Caution
             ),
             SelectionProblem.GoogleDocsNotAllowed => new(
@@ -132,7 +137,7 @@ public sealed record Presentation(string Title, string Detail, Tone Tone)
             ),
             SelectionProblem.TextChanged => new(
                 "Tekst on muutunud",
-                "Valitud tekst muutus pärast kontrolli. Teksti ei muudetud. Vali tekst uuesti ja proovi veel kord.",
+                "Tekst muutus pärast kontrolli. Parandusi ei tehtud. Proovi veel kord.",
                 Tone.Caution
             ),
             SelectionProblem.FocusChanged => new(

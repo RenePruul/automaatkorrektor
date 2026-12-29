@@ -5,12 +5,14 @@ namespace Automaatkorrektor.Core;
 /// <param name="Shortcut">Null when the user removed the shortcut.</param>
 /// <param name="CopyFromGoogleDocs">Whether Google Docs text may be read through the clipboard.</param>
 /// <param name="AllowCorrections">Whether text may be sent to TartuNLP for corrections.</param>
+/// <param name="AllowWholeField">The same for all text of a field, when nothing is selected in it.</param>
 /// <param name="PersonalWords">Words that are never shown as spelling mistakes.</param>
 public sealed record AppSettings(
     Shortcut? Shortcut,
     bool CopyFromGoogleDocs = false,
     bool AllowCorrections = false,
-    PersonalDictionary? PersonalWords = null
+    PersonalDictionary? PersonalWords = null,
+    bool AllowWholeField = false
 )
 {
     public PersonalDictionary Dictionary => PersonalWords ?? PersonalDictionary.Empty;
@@ -41,6 +43,7 @@ public sealed class SettingsStore
             Shortcut = settings.Shortcut?.ToString() ?? string.Empty,
             CopyFromGoogleDocs = settings.CopyFromGoogleDocs,
             AllowCorrections = settings.AllowCorrections,
+            AllowWholeField = settings.AllowWholeField,
             PersonalWords = [.. settings.Dictionary.Words],
         };
 
@@ -84,7 +87,8 @@ public sealed class SettingsStore
             contents.AllowCorrections,
             contents.PersonalWords is { } words && new PersonalDictionary(words.OfType<string>()) is { Words.Count: > 0 } dictionary
                 ? dictionary
-                : null
+                : null,
+            contents.AllowWholeField
         );
     }
 
@@ -93,6 +97,7 @@ public sealed class SettingsStore
         public string? Shortcut { get; set; }
         public bool CopyFromGoogleDocs { get; set; }
         public bool AllowCorrections { get; set; }
+        public bool AllowWholeField { get; set; }
         public string?[]? PersonalWords { get; set; }
     }
 }

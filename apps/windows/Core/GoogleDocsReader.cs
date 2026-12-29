@@ -58,4 +58,10 @@ public sealed class GoogleDocsReader(
 
         return text;
     }
+
+    /// <summary>A document can be very long and selecting all of it would lose the user's place.</summary>
+    public async Task<string> ReadFieldAsync(CancellationToken cancellation, int maximumLength = SelectedTextReader.MaximumLength) =>
+        await isDocumentFocused(cancellation)
+            ? throw new SelectionException(SelectionProblem.NoSelection)
+            : await otherFields.ReadFieldAsync(cancellation, maximumLength);
 }

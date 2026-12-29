@@ -68,6 +68,23 @@ public class GoogleDocsReaderTests
         );
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Only_other_fields_are_read_as_a_whole(bool isDocument)
+    {
+        var reader = new GoogleDocsReader(new OtherFields(), _ => Task.FromResult(isDocument), () => true, new FakeCopier("x"));
+        var read = reader.ReadFieldAsync(CancellationToken.None);
+        if (isDocument)
+        {
+            await AssertProblem(SelectionProblem.NoSelection, read);
+        }
+        else
+        {
+            Assert.Equal("kogu väli", await read);
+        }
+    }
+
     [Fact]
     public async Task A_longer_text_can_be_allowed_for_checking_a_correction()
     {
@@ -100,6 +117,8 @@ public class GoogleDocsReaderTests
     private sealed class OtherFields : ISelectionReader
     {
         public Task<string> ReadAsync(CancellationToken cancellation, int maximumLength = SelectedTextReader.MaximumLength) => Task.FromResult("väli");
+
+        public Task<string> ReadFieldAsync(CancellationToken cancellation, int maximumLength = SelectedTextReader.MaximumLength) => Task.FromResult("kogu väli");
     }
 
     private sealed class FakeCopier(string? text) : ISelectionCopier

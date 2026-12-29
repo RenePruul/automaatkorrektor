@@ -125,6 +125,49 @@ internal sealed class UiaFocusedElement(AutomationElement element) : IFocusedEle
         return text.GetSelection() is [var range] ? new SelectedRange(_element, range) : null;
     }
 
+    public ISelectedRange? GetAll()
+    {
+        if (!_element.TryGetCurrentPattern(TextPattern.Pattern, out var pattern) || !IsForWriting())
+        {
+            return null;
+        }
+
+        var text = (TextPattern)pattern;
+        return text.GetSelection().All(range => new SelectedRange(_element, range).IsEmpty)
+            ? new SelectedRange(_element, text.DocumentRange)
+            : null;
+    }
+
+    /// <summary>False for a web page itself and for the address bar and other fields of the browser.</summary>
+    private bool IsForWriting()
+    {
+        var current = _element.Current;
+        if (!Applications.IsBrowser(ProcessInspector.ExecutablePath(current.ProcessId)))
+        {
+            return true;
+        }
+
+        if (!IsInsidePage)
+        {
+            return false;
+        }
+
+        for (
+            var parent = TreeWalker.RawViewWalker.GetParent(_element);
+            parent is not null;
+            parent = TreeWalker.RawViewWalker.GetParent(parent)
+        )
+        {
+            var above = parent.Current;
+            if (above.ControlType == ControlType.Document && IsBrowserContent(above))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     public bool IsSameAs(IFocusedElement other) =>
         other is UiaFocusedElement uia && Automation.Compare(_element, uia._element);
 
