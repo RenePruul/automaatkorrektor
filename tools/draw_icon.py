@@ -12,6 +12,7 @@ from pathlib import Path
 from PIL import Image, ImageDraw
 
 TARGET = Path(__file__).parent.parent / "apps/windows/App/Icon"
+INSTALLER = Path(__file__).parent.parent / "apps/windows/Installer/Images"
 BACKGROUND, LETTER = "#FFD0FD", "#2B2748"
 SIZE = 256  # Units of the drawing.
 SIZES = [16, 20, 24, 28, 32, 40, 48, 64, 96, 128, 256]
@@ -96,7 +97,20 @@ def write_svg(path: Path) -> None:
     path.write_bytes(text.encode())
 
 
+def write_installer_images(folder: Path) -> None:
+    """The icon for the corner of each page, and the picture beside the text of the last page."""
+    folder.mkdir(exist_ok=True)
+    corner = Image.new("RGBA", (SIZE, SIZE), BACKGROUND + "00")
+    corner.paste(draw(176), ((SIZE - 176) // 2, (SIZE - 176) // 2))
+    corner.save(folder / "small.png", optimize=True)
+    picture = Image.new("RGB", (656, 1256), "#FBEEF5")
+    icon = draw(360)
+    picture.paste(icon, ((656 - 360) // 2, (1256 - 360) // 2), icon)
+    picture.save(folder / "finished.png", optimize=True)
+
+
 if __name__ == "__main__":
     TARGET.mkdir(exist_ok=True)
     write_icon(TARGET / "automaatkorrektor.ico")
     write_svg(TARGET / "automaatkorrektor.svg")
+    write_installer_images(INSTALLER)

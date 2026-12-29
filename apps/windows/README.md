@@ -2,12 +2,13 @@
 
 ## Kasutamine
 
-Vajalik on Windows 10 või 11, [.NET 10 SDK](https://dotnet.microsoft.com/download)
-ja internetiühendus.
+Vajalik on 64-bitine Windows 10 või 11 ja internetiühendus.
 
-```powershell
-dotnet run --project apps/windows/App
-```
+Ava paigaldusfail `Automaatkorrektor-<versioon>-paigaldus.exe` ja vajuta **Paigalda**.
+Administraatori õigusi ega .NET-i vaja ei ole. Uue versiooni saab paigaldada vana peale:
+seaded ja isiklik sõnastik jäävad alles. Eemaldada saab Windowsi seadetes rakenduste loendist.
+
+Paigaldusfail ei ole veel digitaalselt allkirjastatud, seega võib Windows enne avamist hoiatada.
 
 1. Klõpsa Notepadis või mõnel Firefoxi või Chrome'i tekstiväljal, näiteks Gmaili kirjas.
    Kui soovid parandada ainult osa tekstist, vali see. Google Docsis tuleb tekst alati valida.
@@ -31,13 +32,28 @@ soovituste nägemise ajal kiirklahvi. Parandatud teksti saab ka kopeerida.
 
 ## Arendamine
 
+Vajalik on [.NET 10 SDK](https://dotnet.microsoft.com/download).
+
 ```powershell
+dotnet run --project apps/windows/App
 dotnet test apps/windows/Automaatkorrektor.slnx
 ```
 
 - `Core` – reeglid, seaded, keeletuvastus ja korrektori klient, ilma Windowsi liideseta;
 - `App` – tegumiriba aken, seaded, kiirklahv ja teksti lugemine;
-- `Tests` – `Core`-i testid.
+- `Tests` – `Core`-i testid;
+- `Installer` – paigaldusprogramm.
+
+### Paigaldusfaili koostamine
+
+Vajalik on ka [Inno Setup 6.7](https://jrsoftware.org/isdl.php) või uuem.
+
+```powershell
+powershell -ExecutionPolicy Bypass -File apps/windows/Installer/build.ps1
+```
+
+Fail tekib kausta `apps/windows/Installer/bin`. Versiooninumber on failis `Directory.Build.props`;
+suurenda seda enne iga uut väljaannet. Valik `-Test` teeb eraldi nime ja seadetega proovivariandi.
 
 Keeletuvastus kasutab [py3langid 0.4.0](https://pypi.org/project/py3langid/0.4.0/) mudelit
 (BSD-3-litsents) ja annab samad vastused nagu
