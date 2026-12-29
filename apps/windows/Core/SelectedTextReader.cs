@@ -24,6 +24,12 @@ public enum SelectionProblem
 
     /// <summary>The words to correct could not be selected exactly; nothing was changed.</summary>
     CannotReplace,
+
+    /// <summary>The text was edited after the corrections, so undoing could remove the user's own work.</summary>
+    CannotUndo,
+
+    /// <summary>Undoing started, but the text did not become what it was before.</summary>
+    PartlyUndone,
     Unavailable,
 }
 
@@ -44,8 +50,9 @@ public interface ITextReplacer
     /// Makes <paramref name="changes"/>, positioned in <paramref name="expectedText"/>, after
     /// checking that exactly that text is still selected.
     /// </summary>
+    /// <returns>Takes all the changes back, or null when that cannot be done safely.</returns>
     /// <exception cref="SelectionException">Nothing was changed, or the text changed meanwhile.</exception>
-    Task ReplaceAsync(string expectedText, IReadOnlyList<TextChange> changes, CancellationToken cancellation);
+    Task<Func<Task>?> ReplaceAsync(string expectedText, IReadOnlyList<TextChange> changes, CancellationToken cancellation);
 }
 
 public interface IFocusedElement

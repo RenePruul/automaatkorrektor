@@ -10,6 +10,9 @@ public partial class App : Application
     /// <summary>Lets tests run with their own settings, also beside the user's copy.</summary>
     private const string DataDirectoryVariable = "AUTOMAATKORREKTOR_DATA_DIR";
 
+    /// <summary>A second press right after the result appears was meant for the check, not for applying.</summary>
+    private static readonly TimeSpan UnseenTime = TimeSpan.FromMilliseconds(700);
+
     private Mutex? _singleInstance;
     private SettingsStore _settings = null!;
     private TartuNlpCorrector _corrector = null!;
@@ -20,21 +23,30 @@ public partial class App : Application
     private FlyoutWindow _flyout = null!;
     private TrayIcon _tray = null!;
     private SettingsWindow? _settingsWindow;
+    private Autostart _autostart = null!;
+    private DateTime _suggestionsShownAt;
+    private bool _wereSuggestionsShown;
 
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
         var testDirectory = Environment.GetEnvironmentVariable(DataDirectoryVariable);
         var instanceName = testDirectory is null ? "ee.elle.Automaatkorrektor" : "ee.elle.Automaatkorrektor.Test";
+        _autostart = new Autostart(testDirectory is null ? "Automaatkorrektor" : "Automaatkorrektor.Test");
+        var isAutostarted = e.Args.Contains(Autostart.Argument);
         _singleInstance = new Mutex(true, @"Local\" + instanceName, out var isFirst);
         if (!isFirst)
         {
             _singleInstance.Dispose();
             _singleInstance = null;
-            MessageBox.Show(
-                "Automaatkorrektor juba töötab. Leiad selle tegumiribalt kella kõrvalt.",
-                "Automaatkorrektor"
-            );
+            if (!isAutostarted)
+            {
+                MessageBox.Show(
+                    "Automaatkorrektor juba töötab. Leiad selle tegumiribalt kella kõrvalt.",
+                    "Automaatkorrektor"
+                );
+            }
+
             Shutdown();
             return;
         }
@@ -68,10 +80,15 @@ public partial class App : Application
         _hotkey = new GlobalHotkey();
         _hotkey.TrySet(_settings.Current.Shortcut);
         _hotkey.Pressed += OnHotkey;
+        _hotkey.EscapePressed += () => _flyout.Dismiss();
 
-        _flyout = new FlyoutWindow(_controller);
+        // Before the flyout, so that its key hint already knows whether Esc works.
+        _controller.PropertyChanged += (_, _) => OnResultChanged();
+
+        _flyout = new FlyoutWindow(_controller, KeyHint);
         _flyout.CheckRequested += OnCheckFromFlyout;
         _flyout.ApplyRequested += OnApplyFromFlyout;
+        _flyout.UndoRequested += OnUndoFromFlyout;
         _flyout.SettingsRequested += ShowSettings;
         _flyout.QuitRequested += Shutdown;
 
@@ -87,7 +104,10 @@ public partial class App : Application
         // The first UI Automation call loads its libraries; do that before the first check.
         Task.Run(() => _ = AutomationElement.RootElement.Current.ProcessId);
 
-        OpenFlyout();
+        if (!isAutostarted)
+        {
+            OpenFlyout();
+        }
     }
 
     protected override void OnExit(ExitEventArgs e)
@@ -126,9 +146,42 @@ public partial class App : Application
 
     private async void OnHotkey()
     {
+        if (_controller.CanApply && DateTime.UtcNow - _suggestionsShownAt < UnseenTime)
+        {
+            return;
+        }
+
         OpenFlyout();
-        await _controller.CheckAsync();
+        await _controller.CheckOrApplyAsync();
     }
+
+    /// <summary>
+    /// Esc belongs to this application only while there is something to close. A replacement
+    /// cannot be stopped half way, so Esc does nothing then.
+    /// </summary>
+    private void OnResultChanged()
+    {
+        _hotkey.SetEscape(
+            _controller.State is not (CheckState.Ready or CheckState.Applying or CheckState.Undoing)
+        );
+        if (_controller.State is CheckState.Corrected && !_wereSuggestionsShown)
+        {
+            _suggestionsShownAt = DateTime.UtcNow;
+        }
+
+        _wereSuggestionsShown = _controller.State is CheckState.Corrected;
+    }
+
+    /// <summary>The keys that work while suggestions are shown.</summary>
+    private string KeyHint() =>
+        string.Join(
+            " · ",
+            new[]
+            {
+                _hotkey.IsActive ? $"{_hotkey.Shortcut!.Display} parandab" : null,
+                _hotkey.IsEscapeActive ? "Esc sulgeb" : null,
+            }.OfType<string>()
+        );
 
     private async void OnCheckFromFlyout()
     {
@@ -142,11 +195,17 @@ public partial class App : Application
         await _controller.ApplyAsync();
     }
 
+    private async void OnUndoFromFlyout()
+    {
+        await _foreground.RestoreTargetAsync();
+        await _controller.UndoAsync();
+    }
+
     private void ShowSettings()
     {
         if (_settingsWindow is null)
         {
-            _settingsWindow = new SettingsWindow(_settings, _hotkey);
+            _settingsWindow = new SettingsWindow(_settings, _hotkey, _autostart);
             _settingsWindow.Closed += (_, _) => _settingsWindow = null;
             _settingsWindow.Show();
         }

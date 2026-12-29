@@ -37,10 +37,100 @@ public class TartuNlpCorrectorTests
         var result = await Correct(server, "Ta ütles et ta tuleb homme koolis.");
         Assert.Equal(
             [new Suggestion("ütles", "ütles,", "lühike"), new Suggestion("koolis", "kooli", "lühike", Word: "koolis")],
-            result.Suggestions
+            WithoutContext(result)
         );
         Assert.Equal("Ta ütles, et ta tuleb homme kooli.", result.CorrectedText);
     }
+
+    [Fact]
+    public async Task Suggestions_show_where_they_are_in_the_sentence()
+    {
+        const string Original = "Ma arvan et see väga pikk lause jätkub veel ja ta tuleb homme koolis.";
+        using var server = new LoopbackServer(
+            200,
+            Response(
+                Sentence(
+                    Original,
+                    "Ma arvan, et see väga pikk lause jätkub veel ja ta tuleb homme kooli.",
+                    Change("", ",", 8, 8, 8, 9),
+                    Change("koolis", "kooli", 62, 68, 63, 68)
+                )
+            )
+        );
+        Assert.Equal(
+            [
+                new SuggestionContext("Ma ", "arvan", " et see väga pikk lause jätkub…"),
+                new SuggestionContext("…jätkub veel ja ta tuleb homme ", "koolis", "."),
+            ],
+            (await Correct(server, Original)).Suggestions.Select(suggestion => suggestion.Context)
+        );
+    }
+
+    [Theory]
+    [InlineData("Tere", 0, 4, null, null)]
+    [InlineData("üks\r\nkaks kolm\r\nneli", 5, 9, "", " kolm")]
+    [InlineData("üks\tkaks", 4, 8, null, null)]
+    [InlineData("abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyz x", 53, 54, "…", "")]
+    public void Context_stays_on_one_line_and_short(string text, int start, int end, string? left, string? right)
+    {
+        var context = SuggestionContext.Around(text, start, end);
+        Assert.Equal((left, right), (context?.Left, context?.Right));
+    }
+
+    [Fact]
+    public async Task Images_are_not_sent_and_stay_in_the_text()
+    {
+        using var server = new LoopbackServer(
+            200,
+            Response(
+                Sentence("Tere Eriika", "Tere, Erika", Change("Eriika", "Erika", 5, 11, 6, 11)),
+                Sentence("koolis\nTa tuleb", "kooli\nTa tuleb.", Change("koolis", "kooli", 0, 6, 0, 5), Change("", ".", 15, 15, 14, 15))
+            )
+        );
+        var result = await Correct(server, "Tere Eriika\uFFFC\uFFFCkoolis\uFFFCTa tuleb");
+        Assert.DoesNotContain(server.Requests, request => request.Contains('\uFFFC') || request.Contains("uFFFC"));
+        Assert.EndsWith("\uFFFC\uFFFCkooli\uFFFCTa tuleb.", result.CorrectedText);
+        Assert.All(result.Suggestions, suggestion => Assert.DoesNotContain('\uFFFC', suggestion.Before + suggestion.After));
+    }
+
+    [Fact]
+    public async Task A_correction_never_removes_an_image_inside_a_sentence()
+    {
+        using var server = new LoopbackServer(
+            200,
+            Response(
+                Sentence(
+                    "Homme ma   lähen koolis.",
+                    "Homme lähen kooli.",
+                    Change("ma   lähen", "lähen", 6, 16, 6, 11),
+                    Change("koolis", "kooli", 17, 23, 12, 17)
+                )
+            )
+        );
+        var result = await Correct(server, "Homme ma \uFFFC lähen koolis.");
+        Assert.Equal("koolis", Assert.Single(result.Suggestions).Before);
+        Assert.Equal("Homme ma \uFFFC lähen kooli.", result.CorrectedText);
+    }
+
+    [Theory]
+    [InlineData("Lähen \uFFFC kooli", "Lähen   kooli")]
+    [InlineData("Lähen \n\uFFFC\n\uFFFC\n kooli", "Lähen       kooli")]
+    [InlineData("Erika\uFFFCHea", "Erika\nHea")]
+    [InlineData("Erika \n\uFFFC\nHea", "Erika \n\n\nHea")]
+    [InlineData("Üks \n kaks", "Üks \n kaks")]
+    public void Hiding_images_keeps_positions(string text, string expected)
+    {
+        Assert.Equal(expected, EmbeddedObjects.Hide(text));
+        Assert.Equal(text.Length, expected.Length);
+    }
+
+    [Theory]
+    [InlineData("Erika\uFFFC\uFFFCHea", "Erika\nHea")]
+    [InlineData("Tore \uFFFC päev", "Tore  päev")]
+    [InlineData("Lähen \n\uFFFC\n kooli", "Lähen  kooli")]
+    [InlineData("\uFFFCTere\uFFFC", "Tere")]
+    public void Copied_text_has_no_images(string text, string expected) =>
+        Assert.Equal(expected, EmbeddedObjects.Remove(text));
 
     [Fact]
     public async Task Positions_after_an_emoji_are_understood()
@@ -94,7 +184,7 @@ public class TartuNlpCorrectorTests
             Response(Sentence("Aitähh", "Aitäh!", Change("Aitähh", "Aitäh", 0, 6, 0, 5), Change("", "!", 6, 6, 5, 6)))
         );
         var result = await Correct(server, "Aitähh");
-        Assert.Equal([new Suggestion("Aitähh", "Aitäh!", "lühike\nlühike", Word: "Aitähh")], result.Suggestions);
+        Assert.Equal([new Suggestion("Aitähh", "Aitäh!", "lühike\nlühike", Word: "Aitähh")], WithoutContext(result));
         Assert.Equal("Aitäh!", result.CorrectedText);
     }
 
@@ -175,7 +265,7 @@ public class TartuNlpCorrectorTests
         );
         var result = await Correct(server, List);
         Assert.Equal("Osta:\r\n- leib\r\n- kaks õuna\r\nNimi\t25", result.CorrectedText);
-        Assert.Equal([new Suggestion("õun", "õuna", "lühike", Word: "õun")], result.Suggestions);
+        Assert.Equal([new Suggestion("õun", "õuna", "lühike", Word: "õun")], WithoutContext(result));
         Assert.Equal(5, server.Requests.Count); // The whole text, "Osta:", two items and "Nimi", but not "25".
     }
 
@@ -316,6 +406,9 @@ public class TartuNlpCorrectorTests
         Assert.Equal([new TextChange(13, 2, "see")], result.ChangesFor([1]));
         Assert.Empty(result.ChangesFor([])!);
     }
+
+    private static IEnumerable<Suggestion> WithoutContext(CorrectionResult result) =>
+        result.Suggestions.Select(suggestion => suggestion with { Context = null });
 
     private static async Task<CorrectionResult> Correct(LoopbackServer server, string text)
     {

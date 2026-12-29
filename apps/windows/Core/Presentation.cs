@@ -28,6 +28,13 @@ public sealed record Presentation(string Title, string Detail, Tone Tone)
             ),
             (CheckState.Correcting, _) => new("Otsin parandusi", "Pikema teksti puhul võtab see kauem aega…", Tone.Progress),
             (CheckState.Applying, _) => new("Parandan teksti", "Parandused lisatakse valitud teksti…", Tone.Progress),
+            (CheckState.Applied { CanUndo: true }, _) => new(
+                "Tekst on parandatud",
+                "Kui tulemus ei sobi, võta parandused tagasi.",
+                Tone.Success
+            ),
+            (CheckState.Undoing, _) => new("Võtan tagasi", "Endine tekst taastatakse…", Tone.Progress),
+            (CheckState.Undone, _) => new("Parandused on tagasi võetud", "Endine tekst on taastatud.", Tone.Success),
             (CheckState.Applied, _) => new(
                 "Tekst on parandatud",
                 "Tagasi võtmiseks vajuta rakenduses Ctrl + Z.",
@@ -92,6 +99,16 @@ public sealed record Presentation(string Title, string Detail, Tone Tone)
             SelectionProblem.CannotReplace => new(
                 "Parandusi ei saanud teksti panna",
                 "Teksti ei muudetud. Kopeeri parandatud tekst ja kleebi see ise.",
+                Tone.Failure
+            ),
+            SelectionProblem.CannotUndo => new(
+                "Ei saanud tagasi võtta",
+                "Tekst on pärast parandamist muutunud. Vajadusel vajuta rakenduses Ctrl + Z.",
+                Tone.Caution
+            ),
+            SelectionProblem.PartlyUndone => new(
+                "Kõike ei saanud tagasi võtta",
+                "Kontrolli teksti. Vajadusel vajuta rakenduses Ctrl + Z.",
                 Tone.Failure
             ),
             SelectionProblem.TextChanged => new(

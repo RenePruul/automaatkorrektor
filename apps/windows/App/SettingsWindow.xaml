@@ -31,6 +31,10 @@
 
       <Border Height="1" Margin="0,18" Background="{StaticResource Line}" />
 
+      <CheckBox x:Name="AutostartToggle" AutomationProperties.AutomationId="Autostart" Content="Käivita koos Windowsiga"
+                FontWeight="SemiBold" />
+      <TextBlock Style="{StaticResource Caption}" Margin="20,4,0,14"
+                 Text="Rakendus ootab pärast sisselogimist kella kõrval ega ava akent." />
       <CheckBox x:Name="CorrectionsToggle" AutomationProperties.AutomationId="Corrections" Content="Luba teksti parandamine"
                 FontWeight="SemiBold" />
       <TextBlock Style="{StaticResource Caption}" Margin="20,4,0,14"

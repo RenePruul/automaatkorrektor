@@ -18,7 +18,7 @@ internal sealed class SelectionReplacer(
 {
     private static readonly TimeSpan EditorTimeout = TimeSpan.FromSeconds(2);
 
-    public async Task ReplaceAsync(string expectedText, IReadOnlyList<TextChange> changes, CancellationToken cancellation)
+    public async Task<Func<Task>?> ReplaceAsync(string expectedText, IReadOnlyList<TextChange> changes, CancellationToken cancellation)
     {
         string current;
         try
@@ -43,7 +43,7 @@ internal sealed class SelectionReplacer(
         cancellation.ThrowIfCancellationRequested();
 
         // From here on the text may change, so the work is no longer cancellable.
-        await Task.Run(
+        return await Task.Run(
             () =>
             {
                 try
@@ -51,11 +51,10 @@ internal sealed class SelectionReplacer(
                     if (isGoogleDocs)
                     {
                         paster.Paste(window, KeyboardSteps(expectedText, changes));
+                        return KeyboardUndo(window, corrected, changes);
                     }
-                    else
-                    {
-                        ReplaceInField(window, expectedText, changes, corrected);
-                    }
+
+                    return ReplaceInField(window, expectedText, changes, corrected);
                 }
                 catch (Exception error) when (error is not SelectionException)
                 {
@@ -116,10 +115,58 @@ internal sealed class SelectionReplacer(
         ];
     }
 
+    /// <summary>
+    /// Undoes the changes of <see cref="KeyboardSteps"/>. The editor does not show its text, so
+    /// the text before the caret tells whether the user has typed anything meanwhile.
+    /// </summary>
+    private Func<Task>? KeyboardUndo(IntPtr window, string corrected, IReadOnlyList<TextChange> changes)
+    {
+        const int MaximumTail = 20;
+        var last = changes.MaxBy(change => change.Start)!;
+        var end = last.End + changes.Sum(change => change.Text.Length - change.Length);
+        var line = corrected[(corrected.LastIndexOfAny(['\r', '\n'], Math.Max(end - 1, 0), end) + 1)..end];
+        var characters = new StringInfo(line);
+        var count = Math.Min(characters.LengthInTextElements, MaximumTail);
+        if (count == 0)
+        {
+            return null;
+        }
+
+        var tail = characters.SubstringByTextElements(characters.LengthInTextElements - count);
+        return () =>
+            Task.Run(() =>
+            {
+                var done = 0;
+                try
+                {
+                    ClipboardPaster.WaitForModifierRelease();
+                    if (NativeMethods.GetForegroundWindow() != window || !paster.IsCaretAfter(tail, count))
+                    {
+                        throw new SelectionException(SelectionProblem.CannotUndo);
+                    }
+
+                    for (; done < changes.Count; done++)
+                    {
+                        ClipboardPaster.PressUndo(window);
+                        Thread.Sleep(150);
+                    }
+                }
+                catch (Exception)
+                {
+                    throw new SelectionException(done == 0 ? SelectionProblem.CannotUndo : SelectionProblem.PartlyUndone);
+                }
+            });
+    }
+
     /// <summary>How many arrow key presses move over the text: one per character as the user sees it.</summary>
     private static int Presses(string text) => new StringInfo(text).LengthInTextElements;
 
-    private void ReplaceInField(IntPtr window, string expectedText, IReadOnlyList<TextChange> changes, string corrected)
+    private Func<Task>? ReplaceInField(
+        IntPtr window,
+        string expectedText,
+        IReadOnlyList<TextChange> changes,
+        string corrected
+    )
     {
         AutomationElement element;
         TextPatternRange selection;
@@ -137,9 +184,10 @@ internal sealed class SelectionReplacer(
             throw new SelectionException(SelectionProblem.Unavailable);
         }
 
+        var before = FieldUndo.ReadAll(element);
         if (TryReplaceInEditor(element, corrected))
         {
-            return;
+            return UndoFor(steps: 1);
         }
 
         var read = SelectionPieces.Read(selection, -1);
@@ -158,6 +206,12 @@ internal sealed class SelectionReplacer(
                 .Select(pair => new PasteStep(() => SelectExactly(pair.Second, expectedText, pair.First), pair.First.Text))
                 .ToList();
         paster.Paste(window, steps);
+        return UndoFor(steps.Count);
+
+        Func<Task>? UndoFor(int steps) =>
+            before is not null && FieldUndo.WaitForChange(element, before, settledReads: 4) is { } after
+                ? FieldUndo.Create(window, before, after, steps)
+                : null;
     }
 
     /// <summary>Windows edit controls replace their selection as one step that Ctrl+Z undoes.</summary>

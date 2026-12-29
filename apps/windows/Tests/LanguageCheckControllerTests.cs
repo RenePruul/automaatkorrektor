@@ -182,7 +182,7 @@ public sealed class LanguageCheckControllerTests : IDisposable
             new CheckState.Corrected(FakeCorrector.Result),
             new CheckState.Corrected(new CorrectionResult([], "Tere")),
             new CheckState.Applying(),
-            new CheckState.Applied(2),
+            new CheckState.Applied(2, CanUndo: false),
             .. Enum.GetValues<SelectionProblem>().Select(p => new CheckState.Blocked(p)),
             .. Enum.GetValues<ServiceFailure>().Select(f => new CheckState.CorrectionFailed(f)),
         ];
@@ -251,7 +251,7 @@ public sealed class LanguageCheckControllerTests : IDisposable
         var states = new List<CheckState>();
         _controller.PropertyChanged += (_, _) => states.Add(_controller.State);
         await _controller.ApplyAsync();
-        Assert.Equal([new CheckState.Applying(), new CheckState.Applied(1)], states);
+        Assert.Equal([new CheckState.Applying(), new CheckState.Applied(1, CanUndo: true)], states);
         Assert.Equal("arvann et Tamm", _replacer.Expected);
         Assert.Equal([new TextChange(0, 14, "arvan et, Tamme")], _replacer.Changes);
     }
@@ -285,7 +285,7 @@ public sealed class LanguageCheckControllerTests : IDisposable
 
         _replacer.Pending.SetResult();
         await applying;
-        Assert.Equal(new CheckState.Applied(1), _controller.State);
+        Assert.Equal(new CheckState.Applied(1, CanUndo: true), _controller.State);
     }
 
     [Fact]
@@ -298,10 +298,137 @@ public sealed class LanguageCheckControllerTests : IDisposable
         Assert.Null(_replacer.Expected);
     }
 
+    [Fact]
+    public async Task Corrections_can_be_taken_back_once()
+    {
+        await ApplyThreeAsync();
+        await _controller.UndoAsync();
+        Assert.Equal(new CheckState.Undone(), _controller.State);
+        await _controller.UndoAsync();
+        Assert.Equal(1, _replacer.Undone);
+    }
+
+    [Fact]
+    public async Task Undo_is_forgotten_when_the_result_is_closed()
+    {
+        await ApplyThreeAsync();
+        _controller.Dismiss();
+        await _controller.UndoAsync();
+        Assert.Equal(0, _replacer.Undone);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_closed_change_still_delays_the_next_check(bool isUndo)
+    {
+        var pending = new TaskCompletionSource();
+        Task changing;
+        if (isUndo)
+        {
+            await ApplyThreeAsync();
+            _replacer.PendingUndo = pending;
+            changing = _controller.UndoAsync();
+        }
+        else
+        {
+            _replacer.Pending = pending;
+            changing = ApplyThreeAsync();
+        }
+
+        _controller.Dismiss();
+        var reads = _reader.Reads;
+        await _controller.CheckAsync();
+        Assert.Equal(reads, _reader.Reads);
+
+        pending.SetResult();
+        await changing;
+        Assert.Equal(new CheckState.Ready(), _controller.State);
+        await _controller.CheckAsync();
+        Assert.Equal(reads + 1, _reader.Reads);
+    }
+
+    [Fact]
+    public async Task Undo_is_offered_only_when_it_is_safe()
+    {
+        _replacer.CanUndo = false;
+        await ApplyThreeAsync();
+        Assert.Equal(new CheckState.Applied(1, CanUndo: false), _controller.State);
+        Assert.Contains("Ctrl + Z", Presentation.For(_controller.State).Detail);
+        await _controller.UndoAsync();
+        Assert.Equal(0, _replacer.Undone);
+    }
+
+    [Fact]
+    public async Task Failed_undo_is_reported()
+    {
+        await ApplyThreeAsync();
+        _replacer.UndoProblem = SelectionProblem.CannotUndo;
+        await _controller.UndoAsync();
+        Assert.Equal(new CheckState.Blocked(SelectionProblem.CannotUndo), _controller.State);
+    }
+
+    [Fact]
+    public async Task Shortcut_checks_first_and_then_applies()
+    {
+        Allow();
+        _corrector.Next = Three;
+        await _controller.CheckOrApplyAsync();
+        Assert.IsType<CheckState.Corrected>(_controller.State);
+        Assert.Null(_replacer.Expected);
+        await _controller.CheckOrApplyAsync();
+        Assert.IsType<CheckState.Applied>(_controller.State);
+    }
+
+    [Fact]
+    public async Task Shortcut_checks_a_newly_selected_text()
+    {
+        Allow();
+        _corrector.Next = Three;
+        await _controller.CheckOrApplyAsync();
+        _replacer.Problem = SelectionProblem.TextChanged;
+        await _controller.CheckOrApplyAsync();
+        Assert.IsType<CheckState.Corrected>(_controller.State);
+        Assert.Equal(2, _corrector.Texts.Count);
+    }
+
+    [Fact]
+    public async Task Shortcut_never_gives_consent()
+    {
+        await _controller.CheckOrApplyAsync();
+        await _controller.CheckOrApplyAsync();
+        Assert.IsType<CheckState.CorrectionConsentRequired>(_controller.State);
+        Assert.False(_settings.Current.AllowCorrections);
+        Assert.Empty(_corrector.Texts);
+    }
+
+    [Fact]
+    public async Task Selected_images_are_not_text()
+    {
+        Allow();
+        _reader.Text = "\uFFFC \uFFFC";
+        await _controller.CheckAsync();
+        Assert.Equal(new CheckState.Blocked(SelectionProblem.NoSelection), _controller.State);
+        Assert.Empty(_corrector.Texts);
+
+        _reader.Text = "Tere\uFFFCMari";
+        await _controller.CheckAsync();
+        Assert.Equal(["Tere\nMari"], _detector.Texts);
+    }
+
+    private async Task ApplyThreeAsync()
+    {
+        Allow();
+        _corrector.Next = Three;
+        await _controller.CheckAsync();
+        await _controller.ApplyAsync();
+    }
+
     private void Allow() => _settings.Save(_settings.Current with { AllowCorrections = true });
 
     private sealed class FakeReader : ISelectionReader
     {
+        public string Text { get; set; } = "Tere";
         public int Reads { get; private set; }
         public Action? OnRead { get; set; }
         public TaskCompletionSource<string>? Pending { get; set; }
@@ -310,7 +437,7 @@ public sealed class LanguageCheckControllerTests : IDisposable
         {
             Reads++;
             OnRead?.Invoke();
-            return Pending?.Task ?? Task.FromResult("Tere");
+            return Pending?.Task ?? Task.FromResult(Text);
         }
     }
 
@@ -353,10 +480,27 @@ public sealed class LanguageCheckControllerTests : IDisposable
         public SelectionProblem? Problem { get; set; }
         public TaskCompletionSource? Pending { get; set; }
 
-        public Task ReplaceAsync(string expectedText, IReadOnlyList<TextChange> changes, CancellationToken cancellation)
+        public SelectionProblem? UndoProblem { get; set; }
+        public TaskCompletionSource? PendingUndo { get; set; }
+        public bool CanUndo { get; set; } = true;
+        public int Undone { get; private set; }
+
+        public async Task<Func<Task>?> ReplaceAsync(string expectedText, IReadOnlyList<TextChange> changes, CancellationToken cancellation)
         {
             (Expected, Changes) = (expectedText, changes);
-            return Problem is { } problem ? throw new SelectionException(problem) : Pending?.Task ?? Task.CompletedTask;
+            if (Problem is { } problem)
+            {
+                throw new SelectionException(problem);
+            }
+
+            await (Pending?.Task ?? Task.CompletedTask);
+            return CanUndo ? UndoAsync : null;
+        }
+
+        private Task UndoAsync()
+        {
+            Undone++;
+            return UndoProblem is { } problem ? throw new SelectionException(problem) : PendingUndo?.Task ?? Task.CompletedTask;
         }
     }
 }

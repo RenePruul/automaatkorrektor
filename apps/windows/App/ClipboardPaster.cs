@@ -126,6 +126,40 @@ internal sealed class ClipboardPaster : IDisposable
         return ClipboardSnapshot.ReadText(Handle)?.Replace("\r\n", "\n");
     }
 
+    /// <summary>
+    /// Checks by copying that the caret is right after <paramref name="expected"/>, then puts the
+    /// caret and the clipboard back. For editors that do not show their text to other programs.
+    /// </summary>
+    public bool IsCaretAfter(string expected, int presses)
+    {
+        const ushort Left = 0x25;
+        const ushort Right = 0x27;
+        var previous = ClipboardSnapshot.Take(Handle) ?? throw new SelectionException(SelectionProblem.Unavailable);
+        try
+        {
+            PressArrow(Left, presses, withShift: true);
+            var copied = CopySelection();
+            PressArrow(Right, 1, withShift: false);
+            return copied == expected;
+        }
+        finally
+        {
+            RestoreClipboard(previous, Handle);
+        }
+    }
+
+    /// <summary>Presses Ctrl+Z in <paramref name="target"/>.</summary>
+    /// <exception cref="SelectionException">Another window is active; nothing was pressed.</exception>
+    public static void PressUndo(IntPtr target)
+    {
+        if (NativeMethods.GetForegroundWindow() != target)
+        {
+            throw new SelectionException(SelectionProblem.FocusChanged);
+        }
+
+        Press([new(0x11, false), new(0x5A, false), new(0x5A, true), new(0x11, true)]);
+    }
+
     /// <summary>Presses a navigation key a number of times, optionally with Shift held down.</summary>
     public static void PressArrow(ushort key, int count, bool withShift)
     {
@@ -307,7 +341,8 @@ internal sealed class ClipboardPaster : IDisposable
         }
     }
 
-    private static void WaitForModifierRelease()
+    /// <summary>Keys still held from the shortcut would change the meaning of the keys sent.</summary>
+    public static void WaitForModifierRelease()
     {
         var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(3);
         while (ModifierKeys.Any(key => NativeMethods.GetAsyncKeyState(key) < 0))

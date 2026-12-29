@@ -9,12 +9,14 @@ public partial class SettingsWindow : Window
 {
     private readonly SettingsStore _settings;
     private readonly GlobalHotkey _hotkey;
+    private readonly Autostart _autostart;
     private Shortcut? _shortcut;
 
-    internal SettingsWindow(SettingsStore settings, GlobalHotkey hotkey)
+    internal SettingsWindow(SettingsStore settings, GlobalHotkey hotkey, Autostart autostart)
     {
         _settings = settings;
         _hotkey = hotkey;
+        _autostart = autostart;
         InitializeComponent();
 
         var current = settings.Current;
@@ -24,6 +26,7 @@ public partial class SettingsWindow : Window
             ShortcutNote.Text = "Teine rakendus kasutab seda kiirklahvi. Vali muu.";
         }
 
+        AutostartToggle.IsChecked = autostart.IsEnabled;
         CorrectionsToggle.IsChecked = current.AllowCorrections;
         GoogleDocsToggle.IsChecked = current.CopyFromGoogleDocs;
         _loadedWords = _words = current.Dictionary;
@@ -166,17 +169,37 @@ public partial class SettingsWindow : Window
             AllowCorrections = CorrectionsToggle.IsChecked == true,
             PersonalWords = _settings.Current.Dictionary.WithChanges(_loadedWords, _words),
         };
-        if (TrySave(updated))
-        {
-            Close();
-        }
-        else
+        if (!TrySave(updated))
         {
             _hotkey.TrySet(previous);
+        }
+        else if (TrySaveAutostart())
+        {
+            Close();
         }
     }
 
     private void OnCancel(object sender, RoutedEventArgs e) => Close();
+
+    private bool TrySaveAutostart()
+    {
+        try
+        {
+            var isWanted = AutostartToggle.IsChecked == true;
+            if (isWanted != _autostart.IsEnabled)
+            {
+                _autostart.Set(isWanted);
+            }
+
+            return true;
+        }
+        catch (Exception error)
+            when (error is IOException or UnauthorizedAccessException or System.Security.SecurityException)
+        {
+            SaveError.Text = "Koos Windowsiga käivitamist ei saanud muuta.";
+            return false;
+        }
+    }
 
     private bool TrySave(AppSettings settings)
     {

@@ -1,5 +1,6 @@
 using System.Text;
 using System.Windows.Automation.Text;
+using Automaatkorrektor.Core;
 
 namespace Automaatkorrektor.App;
 
@@ -30,6 +31,7 @@ internal sealed class SelectionPieces
     /// <param name="maximumLength">As for <see cref="TextPatternRange.GetText"/>; -1 for all.</param>
     public static SelectionPieces Read(TextPatternRange selection, int maximumLength)
     {
+        selection = WithLostEnd(selection, maximumLength);
         var full = selection.GetText(maximumLength);
         var whole = new SelectionPieces(full, [new SelectionPiece(selection, 0, full.Length)]);
         if (full.IndexOfAny(['\r', '\n']) >= 0 || (maximumLength >= 0 && full.Length >= maximumLength))
@@ -95,5 +97,42 @@ internal sealed class SelectionPieces
         }
 
         return new SelectionPieces(text.ToString(), pieces);
+    }
+
+    /// <summary>
+    /// Chrome reports the end of a selection one character too early for every image inside its
+    /// last paragraph. When no more than that is missing from the paragraph, it is added back.
+    /// </summary>
+    private static TextPatternRange WithLostEnd(TextPatternRange selection, int maximumLength)
+    {
+        var text = selection.GetText(maximumLength);
+        var images = text.Count(character => character == EmbeddedObjects.Placeholder);
+
+        // Only Chrome puts line breaks around images.
+        var isChrome = text.Contains("\n" + EmbeddedObjects.Placeholder) || text.Contains(EmbeddedObjects.Placeholder + "\n");
+        if (!isChrome || (maximumLength >= 0 && text.Length >= maximumLength))
+        {
+            return selection;
+        }
+
+        var longer = selection.Clone();
+        var moved = longer.MoveEndpointByUnit(TextPatternRangeEndpoint.End, TextUnit.Character, images + 1);
+        var longerText = longer.GetText(-1);
+        if (moved <= 0 || !longerText.StartsWith(text, StringComparison.Ordinal))
+        {
+            return selection;
+        }
+
+        var added = longerText[text.Length..];
+        var lineEnd = added.IndexOf('\n');
+        var lost = lineEnd >= 0 ? lineEnd : added.Length;
+        if (lost == 0 || lost > images)
+        {
+            return selection; // The selection ends in the middle of a paragraph.
+        }
+
+        var corrected = selection.Clone();
+        corrected.MoveEndpointByUnit(TextPatternRangeEndpoint.End, TextUnit.Character, lost);
+        return corrected.GetText(-1) == text + added[..lost] ? corrected : selection;
     }
 }

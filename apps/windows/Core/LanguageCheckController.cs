@@ -14,7 +14,9 @@ public abstract record CheckState
     public sealed record Correcting : CheckState;
     public sealed record Corrected(CorrectionResult Result) : CheckState;
     public sealed record Applying : CheckState;
-    public sealed record Applied(int Changes) : CheckState;
+    public sealed record Applied(int Changes, bool CanUndo) : CheckState;
+    public sealed record Undoing : CheckState;
+    public sealed record Undone : CheckState;
     public sealed record CorrectionFailed(ServiceFailure Failure) : CheckState;
 }
 
@@ -38,6 +40,15 @@ public sealed class LanguageCheckController(
 
     /// <summary>Text in another language, kept only while the user may still ask to correct it.</summary>
     private string? _otherLanguageText;
+
+    /// <summary>Takes back the corrections just made; kept only while the state is Applied.</summary>
+    private Func<Task>? _undo;
+
+    /// <summary>
+    /// A replacement or undo is still sending keys, even when its result has been closed. It cannot
+    /// be stopped half way, and a new read would use the same clipboard and keys.
+    /// </summary>
+    private bool _isChangingText;
 
     public event PropertyChangedEventHandler? PropertyChanged;
 
@@ -112,10 +123,66 @@ public sealed class LanguageCheckController(
             new CheckState.Applying(),
             async cancellation =>
             {
-                await replacer.ReplaceAsync(result.Original, changes, cancellation);
-                return new CheckState.Applied(changes.Count);
+                var undo = await ChangeTextAsync(
+                    () => replacer.ReplaceAsync(result.Original, changes, cancellation)
+                );
+                _undo = cancellation.IsCancellationRequested ? null : undo;
+                return new CheckState.Applied(changes.Count, undo is not null);
             }
         );
+    }
+
+    /// <summary>
+    /// What the shortcut does: applies the shown suggestions, or checks the selected text when
+    /// there are none or when the user has selected something else meanwhile.
+    /// </summary>
+    public async Task CheckOrApplyAsync()
+    {
+        if (CanApply)
+        {
+            await ApplyAsync();
+            if (State is not CheckState.Blocked { Problem: SelectionProblem.TextChanged })
+            {
+                return;
+            }
+        }
+
+        await CheckAsync();
+    }
+
+    /// <summary>Takes back the corrections that were just made.</summary>
+    public Task UndoAsync()
+    {
+        if (State is not CheckState.Applied || _undo is not { } undo)
+        {
+            return Task.CompletedTask;
+        }
+
+        return PublishAsync(
+            new CheckState.Undoing(),
+            async _ =>
+            {
+                await ChangeTextAsync(async () =>
+                {
+                    await undo();
+                    return true;
+                });
+                return new CheckState.Undone();
+            }
+        );
+    }
+
+    private async Task<T> ChangeTextAsync<T>(Func<Task<T>> change)
+    {
+        _isChangingText = true;
+        try
+        {
+            return await change();
+        }
+        finally
+        {
+            _isChangingText = false;
+        }
     }
 
     private List<int> AcceptedIndexes() => [.. Suggestions.Select(shown => shown.Index)];
@@ -123,8 +190,7 @@ public sealed class LanguageCheckController(
     /// <summary>Reads the selected text and asks for corrections, or for consent when it is missing.</summary>
     public Task CheckAsync()
     {
-        // A replacement cannot be stopped half way, and a new read would use the same clipboard and keys.
-        if (State is CheckState.Applying)
+        if (_isChangingText)
         {
             return Task.CompletedTask;
         }
@@ -148,6 +214,7 @@ public sealed class LanguageCheckController(
     private async Task PublishAsync(CheckState progress, Func<CancellationToken, Task<CheckState>> run)
     {
         CancelActive();
+        _undo = null;
         using var cancellation = new CancellationTokenSource();
         _active = cancellation;
         State = progress;
@@ -182,6 +249,7 @@ public sealed class LanguageCheckController(
     {
         CancelActive();
         _otherLanguageText = null;
+        _undo = null;
         State = new CheckState.Ready();
     }
 
@@ -205,7 +273,13 @@ public sealed class LanguageCheckController(
         var text = await reader.ReadAsync(cancellation);
         cancellation.ThrowIfCancellationRequested();
 
-        var isOtherLanguage = await IsOtherLanguageAsync(text, cancellation);
+        var words = EmbeddedObjects.Hide(text);
+        if (string.IsNullOrWhiteSpace(words))
+        {
+            return new CheckState.Blocked(SelectionProblem.NoSelection); // For example only an image.
+        }
+
+        var isOtherLanguage = await IsOtherLanguageAsync(words, cancellation);
         cancellation.ThrowIfCancellationRequested();
         if (isOtherLanguage)
         {

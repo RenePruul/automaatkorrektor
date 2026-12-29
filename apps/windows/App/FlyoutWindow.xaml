@@ -56,7 +56,9 @@
                       <Run Text="→" Foreground="{StaticResource Muted}" />
                       <Run Text="{Binding After, Mode=OneWay}" Foreground="{StaticResource Success}" FontWeight="SemiBold" />
                     </TextBlock>
-                    <TextBlock Style="{StaticResource Caption}" Margin="0,2,0,0" Text="{Binding Explanation}" />
+                    <!-- The runs stay on one line because a line break between them would show as a space. -->
+                    <TextBlock Style="{StaticResource Caption}" Margin="0,3,0,0" AutomationProperties.AutomationId="Context" Visibility="{Binding ContextVisibility}"><Run Text="{Binding Context.Left, Mode=OneWay}" /><Run Text="{Binding Context.Marked, Mode=OneWay}" Foreground="{StaticResource Text}" FontWeight="SemiBold" TextDecorations="Underline" /><Run Text="{Binding Context.Right, Mode=OneWay}" /></TextBlock>
+                    <TextBlock Style="{StaticResource Caption}" Margin="0,3,0,0" Text="{Binding Explanation}" />
                     <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
                       <Button Style="{StaticResource SmallButton}" Content="Jäta vahele" Tag="{Binding Index}"
                               AutomationProperties.AutomationId="Dismiss" Click="OnDismissSuggestion" />
@@ -76,11 +78,16 @@
           <Button x:Name="CopyButton" Style="{StaticResource BaseButton}" AutomationProperties.AutomationId="CopyCorrected"
                   Focusable="False" Margin="8,0,0,0" Content="Kopeeri" Click="OnCopyCorrected" />
         </StackPanel>
+        <TextBlock x:Name="KeyHint" AutomationProperties.AutomationId="KeyHint" Style="{StaticResource Caption}" Margin="0,8,0,0" />
       </StackPanel>
 
       <Button x:Name="CorrectButton" Style="{StaticResource PrimaryButton}" AutomationProperties.AutomationId="Correct"
               Focusable="False" HorizontalAlignment="Left" Margin="48,0,15,14" Visibility="Collapsed"
               Content="Paranda ikkagi" Click="OnCorrect" />
+
+      <Button x:Name="UndoButton" Style="{StaticResource BaseButton}" AutomationProperties.AutomationId="Undo"
+              Focusable="False" HorizontalAlignment="Left" Margin="48,0,15,14" Visibility="Collapsed"
+              Content="Võta tagasi" Click="OnUndo" />
 
       <Button x:Name="CheckButton" Style="{StaticResource MenuRow}" Click="OnCheck"
               AutomationProperties.AutomationId="Check" AutomationProperties.Name="Paranda valitud tekst">
