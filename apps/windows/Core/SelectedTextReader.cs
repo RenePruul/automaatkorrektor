@@ -40,8 +40,23 @@ public sealed class SelectionException(SelectionProblem problem) : Exception(pro
 
 public interface ISelectionReader
 {
-    Task<string> ReadAsync(CancellationToken cancellation);
+    /// <param name="maximumLength">A longer text is refused.</param>
+    Task<string> ReadAsync(CancellationToken cancellation, int maximumLength = SelectedTextReader.MaximumLength);
 }
+
+/// <summary>Takes back corrections that were put into a text.</summary>
+public interface ITextUndo
+{
+    /// <exception cref="SelectionException">The text has changed meanwhile, or not everything was taken back.</exception>
+    Task RunAsync();
+
+    /// <summary>Takes back <paramref name="previous"/> as well; null when the text was edited in between.</summary>
+    ITextUndo? Including(ITextUndo previous);
+}
+
+/// <param name="Undo">Takes all the changes back, or null when that cannot be done safely.</param>
+/// <param name="IsSelected">The changed text is selected again, so that more changes can follow.</param>
+public sealed record Replacement(ITextUndo? Undo, bool IsSelected);
 
 /// <summary>Puts corrections into the application that holds the selected text.</summary>
 public interface ITextReplacer
@@ -50,9 +65,14 @@ public interface ITextReplacer
     /// Makes <paramref name="changes"/>, positioned in <paramref name="expectedText"/>, after
     /// checking that exactly that text is still selected.
     /// </summary>
-    /// <returns>Takes all the changes back, or null when that cannot be done safely.</returns>
+    /// <param name="keepSelected">Selects the changed text again, so that more changes can follow.</param>
     /// <exception cref="SelectionException">Nothing was changed, or the text changed meanwhile.</exception>
-    Task<Func<Task>?> ReplaceAsync(string expectedText, IReadOnlyList<TextChange> changes, CancellationToken cancellation);
+    Task<Replacement> ReplaceAsync(
+        string expectedText,
+        IReadOnlyList<TextChange> changes,
+        bool keepSelected,
+        CancellationToken cancellation
+    );
 }
 
 public interface IFocusedElement
@@ -85,11 +105,11 @@ public sealed class SelectedTextReader(Func<IFocusedElement?> focusedElement, Ti
     public const int MaximumLength = 10_000;
     private readonly TimeSpan _timeout = timeout ?? TimeSpan.FromSeconds(2);
 
-    public async Task<string> ReadAsync(CancellationToken cancellation)
+    public async Task<string> ReadAsync(CancellationToken cancellation, int maximumLength = MaximumLength)
     {
         // A hung target application must not block the caller, so use a dedicated thread.
         var read = Task.Factory.StartNew(
-            Read,
+            () => Read(maximumLength),
             cancellation,
             TaskCreationOptions.LongRunning,
             TaskScheduler.Default
@@ -104,7 +124,7 @@ public sealed class SelectedTextReader(Func<IFocusedElement?> focusedElement, Ti
         }
     }
 
-    private string Read()
+    private string Read(int maximumLength)
     {
         var element = focusedElement();
         Require(element is not null, SelectionProblem.UnsupportedField);
@@ -117,8 +137,8 @@ public sealed class SelectedTextReader(Func<IFocusedElement?> focusedElement, Ti
         Require(range is { IsEmpty: false }, SelectionProblem.NoSelection);
         Require(!range!.IsReadOnly, SelectionProblem.UnsupportedField);
 
-        var text = range.GetText(MaximumLength + 1);
-        Require(text.Length <= MaximumLength, SelectionProblem.TooLong);
+        var text = range.GetText(maximumLength + 1);
+        Require(text.Length <= maximumLength, SelectionProblem.TooLong);
         Require(!string.IsNullOrWhiteSpace(text), SelectionProblem.NoSelection);
 
         var current = focusedElement();

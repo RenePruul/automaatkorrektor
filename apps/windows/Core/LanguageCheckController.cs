@@ -12,8 +12,14 @@ public abstract record CheckState
     /// <summary>The text does not seem Estonian, so it was not sent to the corrector.</summary>
     public sealed record OtherLanguage : CheckState;
     public sealed record Correcting : CheckState;
-    public sealed record Corrected(CorrectionResult Result) : CheckState;
-    public sealed record Applying : CheckState;
+
+    /// <param name="AlreadyApplied">How many suggestions are already in the text.</param>
+    /// <param name="Problem">Why the shown suggestions cannot be applied yet.</param>
+    public sealed record Corrected(CorrectionResult Result, int AlreadyApplied = 0, SelectionProblem? Problem = null)
+        : CheckState;
+
+    /// <param name="Rest">The suggestions that stay on screen while one is put into the text.</param>
+    public sealed record Applying(CorrectionResult? Rest = null) : CheckState;
     public sealed record Applied(int Changes, bool CanUndo) : CheckState;
     public sealed record Undoing : CheckState;
     public sealed record Undone : CheckState;
@@ -41,8 +47,8 @@ public sealed class LanguageCheckController(
     /// <summary>Text in another language, kept only while the user may still ask to correct it.</summary>
     private string? _otherLanguageText;
 
-    /// <summary>Takes back the corrections just made; kept only while the state is Applied.</summary>
-    private Func<Task>? _undo;
+    /// <summary>Takes back the corrections made since the last check.</summary>
+    private ITextUndo? _undo;
 
     /// <summary>
     /// A replacement or undo is still sending keys, even when its result has been closed. It cannot
@@ -65,7 +71,7 @@ public sealed class LanguageCheckController(
 
     /// <summary>The suggestions not dismissed and not about a word of the personal dictionary.</summary>
     public IReadOnlyList<ShownSuggestion> Suggestions =>
-        State is CheckState.Corrected { Result.Suggestions: var suggestions }
+        Shown is { Suggestions: var suggestions }
             ? [
                 .. suggestions
                     .Select((suggestion, index) => new ShownSuggestion(index, suggestion))
@@ -80,12 +86,25 @@ public sealed class LanguageCheckController(
             ]
             : [];
 
+    private CorrectionResult? Shown =>
+        State switch
+        {
+            CheckState.Corrected { Result: var result } => result,
+            CheckState.Applying { Rest: var rest } => rest,
+            _ => null,
+        };
+
     /// <summary>The checked text with the shown suggestions applied, or null when unknown.</summary>
     public string? CorrectedText =>
-        State is CheckState.Corrected { Result: var result } ? result.CorrectedWith(AcceptedIndexes()) : null;
+        Shown?.CorrectedWith(AcceptedIndexes());
 
     /// <summary>Whether the shown suggestions can be put into the text.</summary>
-    public bool CanApply => Suggestions.Count > 0 && CorrectedText is not null;
+    public bool CanApply => State is CheckState.Corrected && Suggestions.Count > 0 && CorrectedText is not null;
+
+    /// <summary>Whether everything was reviewed or applied and the corrections can be taken back.</summary>
+    public bool CanUndo =>
+        _undo is not null
+        && (State is CheckState.Applied || (State is CheckState.Corrected { AlreadyApplied: > 0 } && Suggestions.Count == 0));
 
     public void DismissSuggestion(int index)
     {
@@ -112,22 +131,75 @@ public sealed class LanguageCheckController(
     public Task ApplyAsync()
     {
         if (
-            State is not CheckState.Corrected { Result: var result }
+            State is not CheckState.Corrected { Result: var result, AlreadyApplied: var applied }
             || result.ChangesFor(AcceptedIndexes()) is not { Count: > 0 } changes
         )
         {
             return Task.CompletedTask;
         }
 
+        return ReplaceAsync(result, changes, applied, rest: null, canReturn: applied > 0);
+    }
+
+    /// <summary>Puts one suggestion into the application and keeps the others for the changed text.</summary>
+    public Task ApplySuggestionAsync(int index)
+    {
+        var accepted = AcceptedIndexes();
+        if (
+            State is not CheckState.Corrected { Result: var result, AlreadyApplied: var applied }
+            || !accepted.Remove(index)
+            || result.ChangesFor([index]) is not { Count: > 0 } changes
+        )
+        {
+            return Task.CompletedTask;
+        }
+
+        var rest = accepted.Count > 0 ? result.After(index, accepted) : null;
+        return ReplaceAsync(result, changes, applied, rest, canReturn: true);
+    }
+
+    /// <param name="canReturn">Shows the suggestions again when nothing could be changed.</param>
+    private Task ReplaceAsync(
+        CorrectionResult result,
+        IReadOnlyList<TextChange> changes,
+        int applied,
+        CorrectionResult? rest,
+        bool canReturn
+    )
+    {
+        var shown = result.Only(AcceptedIndexes());
+        var previous = _undo;
         return PublishAsync(
-            new CheckState.Applying(),
+            new CheckState.Applying(rest),
             async cancellation =>
             {
-                var undo = await ChangeTextAsync(
-                    () => replacer.ReplaceAsync(result.Original, changes, cancellation)
-                );
+                Replacement replacement;
+                try
+                {
+                    replacement = await ChangeTextAsync(
+                        () => replacer.ReplaceAsync(result.Original, changes, keepSelected: rest is not null, cancellation)
+                    );
+                }
+                catch (SelectionException error) when (canReturn && error.Problem != SelectionProblem.PartlyChanged)
+                {
+                    _undo = cancellation.IsCancellationRequested ? null : previous;
+                    return new CheckState.Corrected(shown, applied, error.Problem);
+                }
+
+                var undo = replacement.Undo;
+                if (applied > 0)
+                {
+                    undo = previous is null ? null : undo?.Including(previous);
+                }
+
                 _undo = cancellation.IsCancellationRequested ? null : undo;
-                return new CheckState.Applied(changes.Count, undo is not null);
+                return rest is null
+                    ? new CheckState.Applied(applied + changes.Count, undo is not null)
+                    : new CheckState.Corrected(
+                        rest,
+                        applied + changes.Count,
+                        replacement.IsSelected ? null : SelectionProblem.NoSelection
+                    );
             }
         );
     }
@@ -141,7 +213,13 @@ public sealed class LanguageCheckController(
         if (CanApply)
         {
             await ApplyAsync();
-            if (State is not CheckState.Blocked { Problem: SelectionProblem.TextChanged })
+            if (
+                State
+                is not (
+                    CheckState.Blocked { Problem: SelectionProblem.TextChanged }
+                    or CheckState.Corrected { Problem: SelectionProblem.TextChanged }
+                )
+            )
             {
                 return;
             }
@@ -153,7 +231,7 @@ public sealed class LanguageCheckController(
     /// <summary>Takes back the corrections that were just made.</summary>
     public Task UndoAsync()
     {
-        if (State is not CheckState.Applied || _undo is not { } undo)
+        if (!CanUndo || _undo is not { } undo)
         {
             return Task.CompletedTask;
         }
@@ -164,7 +242,7 @@ public sealed class LanguageCheckController(
             {
                 await ChangeTextAsync(async () =>
                 {
-                    await undo();
+                    await undo.RunAsync();
                     return true;
                 });
                 return new CheckState.Undone();

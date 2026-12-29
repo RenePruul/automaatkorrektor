@@ -18,20 +18,26 @@ internal sealed class SelectionReplacer(
 {
     private static readonly TimeSpan EditorTimeout = TimeSpan.FromSeconds(2);
 
-    public async Task<Func<Task>?> ReplaceAsync(string expectedText, IReadOnlyList<TextChange> changes, CancellationToken cancellation)
+    public async Task<Replacement> ReplaceAsync(
+        string expectedText,
+        IReadOnlyList<TextChange> changes,
+        bool keepSelected,
+        CancellationToken cancellation
+    )
     {
         string current;
         try
         {
-            current = await reader.ReadAsync(cancellation);
+            // Earlier corrections may have made the text longer than what can be checked at once.
+            var maximumLength = Math.Max(SelectedTextReader.MaximumLength, expectedText.Length);
+            current = await reader.ReadAsync(cancellation, maximumLength);
         }
-        catch (SelectionException error)
-            when (error.Problem is SelectionProblem.NoSelection or SelectionProblem.ReselectionNeeded)
+        catch (SelectionException error) when (error.Problem is SelectionProblem.TooLong)
         {
             throw new SelectionException(SelectionProblem.TextChanged);
         }
 
-        if (current != expectedText)
+        if (!FieldText.IsSame(current, expectedText))
         {
             throw new SelectionException(SelectionProblem.TextChanged);
         }
@@ -50,11 +56,24 @@ internal sealed class SelectionReplacer(
                 {
                     if (isGoogleDocs)
                     {
-                        paster.Paste(window, KeyboardSteps(expectedText, changes));
-                        return KeyboardUndo(window, corrected, changes);
+                        var steps = KeyboardSteps(expectedText, changes, out var restoreSelection);
+                        try
+                        {
+                            paster.Paste(window, steps);
+                        }
+                        catch (SelectionException error) when (error.Problem != SelectionProblem.PartlyChanged)
+                        {
+                            restoreSelection(window);
+                            throw;
+                        }
+
+                        var end = Presses(corrected[..EndOfLastChange(changes)]);
+                        var isSelected = keepSelected && SelectWithKeyboard(window, corrected, end);
+                        var undo = KeyboardUndo(window, expectedText, corrected, changes, isSelected);
+                        return new Replacement(undo, isSelected);
                     }
 
-                    return ReplaceInField(window, expectedText, changes, corrected);
+                    return ReplaceInField(window, expectedText, changes, corrected, keepSelected);
                 }
                 catch (Exception error) when (error is not SelectionException)
                 {
@@ -72,12 +91,28 @@ internal sealed class SelectionReplacer(
     /// Counting from the start matters: a copied selection may end with a line break that the caret
     /// cannot move past.
     /// </summary>
-    private List<PasteStep> KeyboardSteps(string expectedText, IReadOnlyList<TextChange> changes)
+    /// <param name="restoreSelection">Selects the whole text again after the first step failed.</param>
+    private List<PasteStep> KeyboardSteps(
+        string expectedText,
+        IReadOnlyList<TextChange> changes,
+        out Action<IntPtr> restoreSelection
+    )
     {
         const ushort Left = 0x25;
         const ushort Right = 0x27;
         int? caret = null; // In key presses from the start of the selection, in the text as it is now.
         var shift = 0; // How much the changes made so far moved the text after them.
+        (int Start, int Length)? selected = null;
+        restoreSelection = window =>
+        {
+            if (selected is not { } word || NativeMethods.GetForegroundWindow() != window)
+            {
+                return; // Nothing has been moved, or the keys would go elsewhere.
+            }
+
+            ClipboardPaster.PressArrow(Left, word.Length > 0 ? 1 : 0, withShift: false); // To the start of the word.
+            SelectWithKeyboard(window, expectedText, word.Start);
+        };
         return
         [
             .. changes
@@ -101,7 +136,8 @@ internal sealed class SelectionReplacer(
 
                         ClipboardPaster.PressArrow(Right, start - caret.Value, withShift: false);
                         ClipboardPaster.PressArrow(Right, length, withShift: true);
-                        if (paster.CopySelection() != wanted.Replace("\r\n", "\n"))
+                        selected = (start, length);
+                        if (!FieldText.IsSame(paster.CopySelection(), wanted.Replace("\r\n", "\n")))
                         {
                             throw new SelectionException(SelectionProblem.CannotReplace);
                         }
@@ -119,53 +155,126 @@ internal sealed class SelectionReplacer(
     /// Undoes the changes of <see cref="KeyboardSteps"/>. The editor does not show its text, so
     /// the text before the caret tells whether the user has typed anything meanwhile.
     /// </summary>
-    private Func<Task>? KeyboardUndo(IntPtr window, string corrected, IReadOnlyList<TextChange> changes)
+    /// <param name="isSelected">The corrected text is selected; otherwise the caret is after the last change.</param>
+    private TextUndo? KeyboardUndo(
+        IntPtr window,
+        string original,
+        string corrected,
+        IReadOnlyList<TextChange> changes,
+        bool isSelected
+    )
     {
         const int MaximumTail = 20;
-        var last = changes.MaxBy(change => change.Start)!;
-        var end = last.End + changes.Sum(change => change.Text.Length - change.Length);
+        var end = EndOfLastChange(changes);
         var line = corrected[(corrected.LastIndexOfAny(['\r', '\n'], Math.Max(end - 1, 0), end) + 1)..end];
         var characters = new StringInfo(line);
         var count = Math.Min(characters.LengthInTextElements, MaximumTail);
-        if (count == 0)
+        if (count == 0 && !isSelected)
         {
             return null;
         }
 
-        var tail = characters.SubstringByTextElements(characters.LengthInTextElements - count);
-        return () =>
-            Task.Run(() =>
+        var tail = isSelected ? "" : characters.SubstringByTextElements(characters.LengthInTextElements - count);
+        return new TextUndo(
+            window,
+            original,
+            corrected,
+            [.. changes.OrderBy(change => change.Start).Select(change => original.Substring(change.Start, change.Length))],
+            undo =>
             {
                 var done = 0;
                 try
                 {
                     ClipboardPaster.WaitForModifierRelease();
-                    if (NativeMethods.GetForegroundWindow() != window || !paster.IsCaretAfter(tail, count))
+                    if (
+                        NativeMethods.GetForegroundWindow() != window
+                        || !(isSelected ? paster.IsSelected(corrected) : paster.IsCaretAfter(tail, count))
+                    )
                     {
                         throw new SelectionException(SelectionProblem.CannotUndo);
                     }
 
-                    for (; done < changes.Count; done++)
+                    foreach (var replaced in undo.Replaced.Reverse())
                     {
                         ClipboardPaster.PressUndo(window);
                         Thread.Sleep(150);
+
+                        // The editor selects what it brought back. Anything else was the user's own
+                        // work between two corrections, so it is put back.
+                        if (replaced.Length > 0 && !paster.IsSelected(replaced))
+                        {
+                            ClipboardPaster.PressRedo(window);
+                            throw new SelectionException(SelectionProblem.CannotUndo);
+                        }
+
+                        done++;
                     }
                 }
                 catch (Exception)
                 {
                     throw new SelectionException(done == 0 ? SelectionProblem.CannotUndo : SelectionProblem.PartlyUndone);
                 }
-            });
+            }
+        );
     }
+
+    /// <summary>Selects the text again when the caret is <paramref name="caret"/> key presses from its start.</summary>
+    /// <returns>False when exactly that text could not be selected; the caret then stays where it was.</returns>
+    private bool SelectWithKeyboard(IntPtr window, string text, int caret)
+    {
+        const int MaximumPresses = 2_000;
+        const ushort Left = 0x25;
+        const ushort Right = 0x27;
+        var length = Presses(text);
+        if (length > MaximumPresses || NativeMethods.GetForegroundWindow() != window)
+        {
+            return false;
+        }
+
+        ClipboardPaster.PressArrow(Left, caret, withShift: false);
+        ClipboardPaster.PressArrow(Right, length, withShift: true);
+        Thread.Sleep(100 + length / 2); // The editor works through the key presses one by one.
+        if (IsSelected())
+        {
+            return true;
+        }
+
+        Thread.Sleep(500);
+        if (IsSelected())
+        {
+            return true;
+        }
+
+        ClipboardPaster.PressArrow(Left, 1, withShift: false); // To the start of the selection.
+        ClipboardPaster.PressArrow(Right, caret, withShift: false);
+        return false;
+
+        bool IsSelected()
+        {
+            try
+            {
+                return paster.IsSelected(text);
+            }
+            catch (SelectionException)
+            {
+                return false; // The clipboard is busy. The correction itself has been made.
+            }
+        }
+    }
+
+    /// <summary>Where the last change ends in the corrected text.</summary>
+    private static int EndOfLastChange(IReadOnlyList<TextChange> changes) =>
+        changes.Max(change => change.End) + changes.Sum(change => change.Text.Length - change.Length);
 
     /// <summary>How many arrow key presses move over the text: one per character as the user sees it.</summary>
     private static int Presses(string text) => new StringInfo(text).LengthInTextElements;
 
-    private Func<Task>? ReplaceInField(
+    private Replacement ReplaceInField(
         IntPtr window,
         string expectedText,
         IReadOnlyList<TextChange> changes,
-        string corrected
+        string corrected,
+        bool keepSelected
     )
     {
         AutomationElement element;
@@ -184,14 +293,15 @@ internal sealed class SelectionReplacer(
             throw new SelectionException(SelectionProblem.Unavailable);
         }
 
-        var before = FieldUndo.ReadAll(element);
+        var before = FieldText.ReadAll(element);
+        var (textBefore, textAfter) = LengthsAround(element, selection);
         if (TryReplaceInEditor(element, corrected))
         {
-            return UndoFor(steps: 1);
+            return Finish(UndoInEditor);
         }
 
         var read = SelectionPieces.Read(selection, -1);
-        if (read.Text != expectedText)
+        if (!FieldText.IsSame(read.Text, expectedText))
         {
             throw new SelectionException(SelectionProblem.TextChanged);
         }
@@ -199,19 +309,92 @@ internal sealed class SelectionReplacer(
         // Without exact ranges, pasting the whole selection would lose its formatting.
         var ranges = Locate(read.Pieces, expectedText, changes);
         var steps = ranges is null
-            ? KeyboardSteps(expectedText, changes)
+            ? KeyboardSteps(expectedText, changes, out _)
             : changes
                 .Zip(ranges)
                 .OrderByDescending(pair => pair.First.Start) // Later changes first keep earlier positions valid.
-                .Select(pair => new PasteStep(() => SelectExactly(pair.Second, expectedText, pair.First), pair.First.Text))
+                .Select(pair => new PasteStep(() => SelectExactly(element, pair.Second, expectedText, pair.First), pair.First.Text))
                 .ToList();
-        paster.Paste(window, steps);
-        return UndoFor(steps.Count);
+        try
+        {
+            paster.Paste(window, steps);
+        }
+        catch (SelectionException error) when (error.Problem != SelectionProblem.PartlyChanged)
+        {
+            FieldText.TrySelect(element, textBefore, textAfter, expectedText); // Looking for a word moved the selection.
+            throw;
+        }
 
-        Func<Task>? UndoFor(int steps) =>
-            before is not null && FieldUndo.WaitForChange(element, before, settledReads: 4) is { } after
-                ? FieldUndo.Create(window, before, after, steps)
-                : null;
+        return Finish(undo => FieldText.PressUndo(undo.Window, undo.Before, undo.After, undo.Replaced.Count));
+
+        Replacement Finish(Action<TextUndo> run)
+        {
+            var after = before is null ? null : FieldText.WaitForChange(element, before, settledReads: 4);
+            var isSelected = keepSelected && FieldText.TrySelect(element, textBefore, textAfter, corrected);
+
+            // The change could not be waited for in a very long field, so it may not be there yet.
+            var deadline = DateTime.UtcNow + EditorTimeout;
+            while (keepSelected && !isSelected && before is null && DateTime.UtcNow < deadline)
+            {
+                Thread.Sleep(50);
+                isSelected = FieldText.TrySelect(element, textBefore, textAfter, corrected);
+            }
+
+            string[] replaced = [.. changes.Select(change => expectedText.Substring(change.Start, change.Length))];
+            return new Replacement(
+                before is null || after is null ? null : new TextUndo(window, before, after, replaced, run),
+                isSelected
+            );
+        }
+    }
+
+    /// <summary>How much text the field has before and after the selection; -1 when that is unknown.</summary>
+    private static (int Before, int After) LengthsAround(AutomationElement element, TextPatternRange selection)
+    {
+        try
+        {
+            var last = SelectionPieces.Read(selection, -1).Pieces[^1].Range; // Ends where the selection really ends.
+            var all = ((TextPattern)element.GetCurrentPattern(TextPattern.Pattern)).DocumentRange;
+            var before = all.Clone();
+            before.MoveEndpointByRange(TextPatternRangeEndpoint.End, selection, TextPatternRangeEndpoint.Start);
+            var after = all.Clone();
+            after.MoveEndpointByRange(TextPatternRangeEndpoint.Start, last, TextPatternRangeEndpoint.End);
+            return (before.GetText(-1).Length, after.GetText(-1).Length);
+        }
+        catch (Exception)
+        {
+            return (-1, -1); // The correction itself does not need this.
+        }
+    }
+
+    /// <summary>
+    /// Puts the earlier text back as a new change, because plain edit controls remember only one
+    /// step for Ctrl+Z, and corrections may have been made one by one.
+    /// </summary>
+    private static void UndoInEditor(TextUndo undo)
+    {
+        var element = AutomationElement.FocusedElement;
+        var change = TextChange.Between(undo.After, undo.Before);
+        if (
+            change is null
+            || NativeMethods.GetForegroundWindow() != undo.Window
+            || FieldText.ReadAll(element) != undo.After
+            || !FieldText.TrySelect(
+                element,
+                change.Start,
+                undo.After.Length - change.End,
+                undo.After.Substring(change.Start, change.Length)
+            )
+            || !TryReplaceInEditor(element, change.Text)
+        )
+        {
+            throw new SelectionException(SelectionProblem.CannotUndo);
+        }
+
+        if (FieldText.WaitForChange(element, undo.After, settledReads: 1) != undo.Before)
+        {
+            throw new SelectionException(SelectionProblem.PartlyUndone);
+        }
     }
 
     /// <summary>Windows edit controls replace their selection as one step that Ctrl+Z undoes.</summary>
@@ -266,16 +449,8 @@ internal sealed class SelectionReplacer(
                     return null;
                 }
 
-                var start = change.Start - piece.Offset;
-                var range = piece.Range.Clone();
-                range.MoveEndpointByRange(TextPatternRangeEndpoint.End, range, TextPatternRangeEndpoint.Start);
-                if (start > 0 && range.Move(TextUnit.Character, start) != start)
-                {
-                    return null;
-                }
-
-                var length = range.MoveEndpointByUnit(TextPatternRangeEndpoint.End, TextUnit.Character, change.Length);
-                if (length != change.Length || range.GetText(-1) != expectedText.Substring(change.Start, change.Length))
+                var range = FieldText.Find(piece.Range, change.Start - piece.Offset, change.Length);
+                if (range is null || !FieldText.IsSame(range.GetText(-1), expectedText.Substring(change.Start, change.Length)))
                 {
                     return null;
                 }
@@ -291,14 +466,16 @@ internal sealed class SelectionReplacer(
         }
     }
 
-    private static void SelectExactly(TextPatternRange range, string expectedText, TextChange change)
+    private static void SelectExactly(AutomationElement element, TextPatternRange range, string expectedText, TextChange change)
     {
-        if (range.GetText(-1) != expectedText.Substring(change.Start, change.Length))
+        if (!FieldText.IsSame(range.GetText(-1), expectedText.Substring(change.Start, change.Length)))
         {
             throw new SelectionException(SelectionProblem.TextChanged);
         }
 
-        range.Select();
-        Thread.Sleep(30); // The browser moves its selection asynchronously.
+        if (!FieldText.Select(element, range))
+        {
+            throw new SelectionException(SelectionProblem.CannotReplace);
+        }
     }
 }

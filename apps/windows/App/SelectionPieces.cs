@@ -10,14 +10,16 @@ internal sealed record SelectionPiece(TextPatternRange Range, int Offset, int Le
 /// <summary>
 /// The text of a selection. Firefox leaves out the line breaks between paragraphs, such as the
 /// lines of a Gmail message, so its paragraphs are read one by one and joined with line breaks.
+/// It does give the line break of an empty line, which is then not added again.
 /// The pieces tell where each part of the text is, for replacing words in it later.
 /// </summary>
 internal sealed class SelectionPieces
 {
+    /// <summary>
+    /// Keeps reading well inside the time the reader waits for the text. A time limit here would
+    /// give the same selection a different text each time.
+    /// </summary>
     private const int MaximumParagraphs = 500;
-
-    /// <summary>Reading must stay well inside the time the reader waits for the text.</summary>
-    private static readonly TimeSpan ParagraphTime = TimeSpan.FromMilliseconds(600);
 
     private SelectionPieces(string text, IReadOnlyList<SelectionPiece> pieces)
     {
@@ -34,12 +36,12 @@ internal sealed class SelectionPieces
         selection = WithLostEnd(selection, maximumLength);
         var full = selection.GetText(maximumLength);
         var whole = new SelectionPieces(full, [new SelectionPiece(selection, 0, full.Length)]);
-        if (full.IndexOfAny(['\r', '\n']) >= 0 || (maximumLength >= 0 && full.Length >= maximumLength))
+        var mayMissBreaks = full.IndexOfAny(['\r', '\n']) < 0 || IsFirefox(selection);
+        if (!mayMissBreaks || (maximumLength >= 0 && full.Length >= maximumLength))
         {
             return whole;
         }
 
-        var clock = System.Diagnostics.Stopwatch.StartNew();
         var ranges = new List<TextPatternRange>();
         var texts = new List<string>();
         var cursor = selection.Clone();
@@ -62,11 +64,6 @@ internal sealed class SelectionPieces
 
             ranges.Add(piece);
             texts.Add(piece.GetText(-1));
-            if (clock.Elapsed > ParagraphTime)
-            {
-                return whole;
-            }
-
             if (
                 isLast
                 || cursor.Move(TextUnit.Paragraph, 1) == 0
@@ -87,7 +84,7 @@ internal sealed class SelectionPieces
         var pieces = new List<SelectionPiece>();
         foreach (var (range, piece) in ranges.Zip(texts))
         {
-            if (text.Length > 0)
+            if (text.Length > 0 && text[^1] != '\n')
             {
                 text.Append('\n');
             }
@@ -98,6 +95,9 @@ internal sealed class SelectionPieces
 
         return new SelectionPieces(text.ToString(), pieces);
     }
+
+    private static bool IsFirefox(TextPatternRange range) =>
+        range.GetEnclosingElement()?.Current.FrameworkId == UiaFocusedElement.Firefox;
 
     /// <summary>
     /// Chrome reports the end of a selection one character too early for every image inside its

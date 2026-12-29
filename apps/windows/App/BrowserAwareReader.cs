@@ -32,13 +32,13 @@ internal sealed class BrowserAwareReader : ISelectionReader
     /// Firefox can leave out the text around images the first time it is asked, so a selection
     /// with images is read until it stays the same.
     /// </summary>
-    public async Task<string> ReadAsync(CancellationToken cancellation)
+    public async Task<string> ReadAsync(CancellationToken cancellation, int maximumLength = SelectedTextReader.MaximumLength)
     {
-        var text = await ReadOnceAsync(cancellation);
+        var text = await ReadOnceAsync(cancellation, maximumLength);
         for (var attempt = 0; attempt < 5 && text.Contains(EmbeddedObjects.Placeholder); attempt++)
         {
             await Task.Delay(100, cancellation);
-            var again = await ReadOnceAsync(cancellation);
+            var again = await ReadOnceAsync(cancellation, maximumLength);
             if (again == text)
             {
                 break;
@@ -50,17 +50,17 @@ internal sealed class BrowserAwareReader : ISelectionReader
         return text;
     }
 
-    private async Task<string> ReadOnceAsync(CancellationToken cancellation)
+    private async Task<string> ReadOnceAsync(CancellationToken cancellation, int maximumLength)
     {
         var window = NativeMethods.GetForegroundWindow();
         if (BrowserProcess(window) is not { } process || _readyProcesses.Contains(process))
         {
-            return await _reader.ReadAsync(cancellation);
+            return await _reader.ReadAsync(cancellation, maximumLength);
         }
 
         if (!await PrepareAsync(window, process, cancellation))
         {
-            return await _reader.ReadAsync(cancellation);
+            return await _reader.ReadAsync(cancellation, maximumLength);
         }
 
         _readyProcesses.Add(process);
@@ -71,7 +71,7 @@ internal sealed class BrowserAwareReader : ISelectionReader
         {
             try
             {
-                return await _reader.ReadAsync(cancellation);
+                return await _reader.ReadAsync(cancellation, maximumLength);
             }
             catch (SelectionException error) when (error.Problem == SelectionProblem.NoSelection)
             {

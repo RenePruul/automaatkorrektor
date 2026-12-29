@@ -28,11 +28,11 @@ public sealed class GoogleDocsReader(
     ISelectionCopier copier
 ) : ISelectionReader
 {
-    public async Task<string> ReadAsync(CancellationToken cancellation)
+    public async Task<string> ReadAsync(CancellationToken cancellation, int maximumLength = SelectedTextReader.MaximumLength)
     {
         if (!await isDocumentFocused(cancellation))
         {
-            return await otherFields.ReadAsync(cancellation);
+            return await otherFields.ReadAsync(cancellation, maximumLength);
         }
 
         if (!isAllowed())
@@ -46,7 +46,7 @@ public sealed class GoogleDocsReader(
             throw new SelectionException(SelectionProblem.NoSelection);
         }
 
-        if (text.Length > SelectedTextReader.MaximumLength)
+        if (text.Length > maximumLength)
         {
             throw new SelectionException(SelectionProblem.TooLong);
         }

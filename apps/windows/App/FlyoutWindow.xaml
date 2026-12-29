@@ -39,7 +39,7 @@
       </StackPanel>
 
       <StackPanel x:Name="CorrectionPanel" Margin="15,0,15,14" Visibility="Collapsed">
-        <ScrollViewer MaxHeight="340" VerticalScrollBarVisibility="Auto" Focusable="False">
+        <ScrollViewer x:Name="SuggestionScroll" VerticalScrollBarVisibility="Auto" Focusable="False">
           <ItemsControl x:Name="Suggestions" AutomationProperties.AutomationId="Suggestions" Focusable="False">
             <ItemsControl.ItemTemplate>
               <DataTemplate>
@@ -51,18 +51,22 @@
                   <Rectangle Fill="{Binding KindBrush}" />
                   <StackPanel Grid.Column="1" Margin="10,0,0,0">
                     <TextBlock Style="{StaticResource Caption}" Foreground="{Binding KindBrush}" Text="{Binding KindName}" />
-                    <TextBlock TextWrapping="Wrap" Margin="0,1,0,0">
-                      <Run Text="{Binding Before, Mode=OneWay}" Foreground="{StaticResource Failure}" TextDecorations="Strikethrough" />
-                      <Run Text="→" Foreground="{StaticResource Muted}" />
-                      <Run Text="{Binding After, Mode=OneWay}" Foreground="{StaticResource Success}" FontWeight="SemiBold" />
-                    </TextBlock>
                     <!-- The runs stay on one line because a line break between them would show as a space. -->
-                    <TextBlock Style="{StaticResource Caption}" Margin="0,3,0,0" AutomationProperties.AutomationId="Context" Visibility="{Binding ContextVisibility}"><Run Text="{Binding Context.Left, Mode=OneWay}" /><Run Text="{Binding Context.Marked, Mode=OneWay}" Foreground="{StaticResource Text}" FontWeight="SemiBold" TextDecorations="Underline" /><Run Text="{Binding Context.Right, Mode=OneWay}" /></TextBlock>
-                    <TextBlock Style="{StaticResource Caption}" Margin="0,3,0,0" Text="{Binding Explanation}" />
-                    <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
-                      <Button Style="{StaticResource SmallButton}" Content="Jäta vahele" Tag="{Binding Index}"
+                    <TextBlock TextWrapping="Wrap" Margin="0,1,0,0" AutomationProperties.AutomationId="Change"><Run Text="{Binding Left, Mode=OneWay}" Foreground="{StaticResource Muted}" /><Run Text="{Binding Before, Mode=OneWay}" Foreground="{StaticResource Failure}" TextDecorations="Strikethrough" /><Run Text=" " /><Run Text="{Binding After, Mode=OneWay}" Foreground="{StaticResource Success}" FontWeight="SemiBold" /><Run Text="{Binding Right, Mode=OneWay}" Foreground="{StaticResource Muted}" /></TextBlock>
+                    <Border Background="{StaticResource Field}" CornerRadius="3" Padding="9,6" Margin="0,6,0,1"
+                            Visibility="{Binding ExplanationVisibility}">
+                      <StackPanel>
+                        <TextBlock Style="{StaticResource Caption}" FontSize="11" FontWeight="SemiBold" Text="Selgitus" />
+                        <TextBlock Style="{StaticResource Caption}" Margin="0,1,0,0" Text="{Binding Explanation}" />
+                      </StackPanel>
+                    </Border>
+                    <StackPanel Orientation="Horizontal" Margin="0,5,0,0">
+                      <Button Style="{StaticResource SmallButton}" Content="Paranda" Tag="{Binding Index}" Margin="0,0,4,0"
+                              AutomationProperties.AutomationId="ApplyOne" Click="OnApplySuggestion"
+                              Visibility="{Binding ApplyVisibility}" />
+                      <Button Style="{StaticResource QuietButton}" Content="Jäta vahele" Tag="{Binding Index}"
                               AutomationProperties.AutomationId="Dismiss" Click="OnDismissSuggestion" />
-                      <Button Style="{StaticResource SmallButton}" Content="Lisa sõnastikku" Tag="{Binding Index}" Margin="6,0,0,0"
+                      <Button Style="{StaticResource QuietButton}" Content="Lisa sõnastikku" Tag="{Binding Index}"
                               AutomationProperties.AutomationId="AddWord" Click="OnAddWord"
                               Visibility="{Binding WordVisibility}" />
                     </StackPanel>
@@ -72,9 +76,9 @@
             </ItemsControl.ItemTemplate>
           </ItemsControl>
         </ScrollViewer>
-        <StackPanel Orientation="Horizontal">
+        <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
           <Button x:Name="ApplyButton" Style="{StaticResource PrimaryButton}" AutomationProperties.AutomationId="Apply"
-                  Focusable="False" Content="Paranda tekstis" Click="OnApply" />
+                  Focusable="False" Content="Paranda kõik" Click="OnApply" />
           <Button x:Name="CopyButton" Style="{StaticResource BaseButton}" AutomationProperties.AutomationId="CopyCorrected"
                   Focusable="False" Margin="8,0,0,0" Content="Kopeeri" Click="OnCopyCorrected" />
         </StackPanel>
@@ -89,28 +93,30 @@
               Focusable="False" HorizontalAlignment="Left" Margin="48,0,15,14" Visibility="Collapsed"
               Content="Võta tagasi" Click="OnUndo" />
 
-      <Button x:Name="CheckButton" Style="{StaticResource MenuRow}" Click="OnCheck"
-              AutomationProperties.AutomationId="Check" AutomationProperties.Name="Paranda valitud tekst">
-        <DockPanel>
-          <TextBlock FontFamily="{StaticResource Icons}" Width="26" VerticalAlignment="Center" Text="&#xE768;" />
-          <TextBlock x:Name="ShortcutLabel" DockPanel.Dock="Right" Style="{StaticResource Caption}" VerticalAlignment="Center" />
-          <TextBlock Text="Paranda valitud tekst" />
-        </DockPanel>
-      </Button>
-      <Button Style="{StaticResource MenuRow}" Click="OnSettings"
-              AutomationProperties.AutomationId="Settings" AutomationProperties.Name="Seaded">
-        <DockPanel>
-          <TextBlock FontFamily="{StaticResource Icons}" Width="26" VerticalAlignment="Center" Text="&#xE713;" />
-          <TextBlock Text="Seaded" />
-        </DockPanel>
-      </Button>
-      <Button Style="{StaticResource MenuRow}" Click="OnQuit"
-              AutomationProperties.AutomationId="Quit" AutomationProperties.Name="Välju">
-        <DockPanel>
-          <TextBlock FontFamily="{StaticResource Icons}" Width="26" VerticalAlignment="Center" Text="&#xE7E8;" />
-          <TextBlock Text="Välju" />
-        </DockPanel>
-      </Button>
+      <StackPanel x:Name="Menu">
+        <Button x:Name="CheckButton" Style="{StaticResource MenuRow}" Click="OnCheck"
+                AutomationProperties.AutomationId="Check" AutomationProperties.Name="Paranda valitud tekst">
+          <DockPanel>
+            <TextBlock FontFamily="{StaticResource Icons}" Width="26" VerticalAlignment="Center" Text="&#xE768;" />
+            <TextBlock x:Name="ShortcutLabel" DockPanel.Dock="Right" Style="{StaticResource Caption}" VerticalAlignment="Center" />
+            <TextBlock Text="Paranda valitud tekst" />
+          </DockPanel>
+        </Button>
+        <Button Style="{StaticResource MenuRow}" Click="OnSettings"
+                AutomationProperties.AutomationId="Settings" AutomationProperties.Name="Seaded">
+          <DockPanel>
+            <TextBlock FontFamily="{StaticResource Icons}" Width="26" VerticalAlignment="Center" Text="&#xE713;" />
+            <TextBlock Text="Seaded" />
+          </DockPanel>
+        </Button>
+        <Button Style="{StaticResource MenuRow}" Click="OnQuit"
+                AutomationProperties.AutomationId="Quit" AutomationProperties.Name="Välju">
+          <DockPanel>
+            <TextBlock FontFamily="{StaticResource Icons}" Width="26" VerticalAlignment="Center" Text="&#xE7E8;" />
+            <TextBlock Text="Välju" />
+          </DockPanel>
+        </Button>
+      </StackPanel>
     </StackPanel>
   </Border>
 </Window>

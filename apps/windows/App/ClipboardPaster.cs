@@ -126,6 +126,20 @@ internal sealed class ClipboardPaster : IDisposable
         return ClipboardSnapshot.ReadText(Handle)?.Replace("\r\n", "\n");
     }
 
+    /// <summary>Checks by copying whether exactly <paramref name="expected"/> is selected.</summary>
+    public bool IsSelected(string expected)
+    {
+        var previous = ClipboardSnapshot.Take(Handle) ?? throw new SelectionException(SelectionProblem.Unavailable);
+        try
+        {
+            return FieldText.IsSame(CopySelection(), expected.Replace("\r\n", "\n"));
+        }
+        finally
+        {
+            RestoreClipboard(previous, Handle);
+        }
+    }
+
     /// <summary>
     /// Checks by copying that the caret is right after <paramref name="expected"/>, then puts the
     /// caret and the clipboard back. For editors that do not show their text to other programs.
@@ -150,14 +164,20 @@ internal sealed class ClipboardPaster : IDisposable
 
     /// <summary>Presses Ctrl+Z in <paramref name="target"/>.</summary>
     /// <exception cref="SelectionException">Another window is active; nothing was pressed.</exception>
-    public static void PressUndo(IntPtr target)
+    public static void PressUndo(IntPtr target) => PressWithControl(target, 0x5A);
+
+    /// <summary>Presses Ctrl+Y in <paramref name="target"/>.</summary>
+    /// <exception cref="SelectionException">Another window is active; nothing was pressed.</exception>
+    public static void PressRedo(IntPtr target) => PressWithControl(target, 0x59);
+
+    private static void PressWithControl(IntPtr target, ushort key)
     {
         if (NativeMethods.GetForegroundWindow() != target)
         {
             throw new SelectionException(SelectionProblem.FocusChanged);
         }
 
-        Press([new(0x11, false), new(0x5A, false), new(0x5A, true), new(0x11, true)]);
+        Press([new(0x11, false), new(key, false), new(key, true), new(0x11, true)]);
     }
 
     /// <summary>Presses a navigation key a number of times, optionally with Shift held down.</summary>

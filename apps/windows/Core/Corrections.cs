@@ -28,11 +28,55 @@ public sealed record Suggestion(
     /// <summary>Where the change is in the sentence, or null when it covers the whole sentence.</summary>
     public SuggestionContext? Context { get; init; }
 
+    /// <summary>Where the context comes from, to renew it when another suggestion is applied.</summary>
+    internal SuggestionPlace? Place { get; init; }
+
+    /// <summary>The same suggestion after <paramref name="change"/> was made elsewhere in the text.</summary>
+    internal Suggestion Following(TextChange change) =>
+        Place?.After(change) is { } place
+            ? this with { Place = place, Context = SuggestionContext.Around(place.Sentence, place.Start, place.End) }
+            : this with { Place = null };
+
     /// <summary>A single word that may be added to the personal dictionary.</summary>
     public bool IsSingleWord =>
         Kind == SuggestionKind.Spelling
         && Word.Length > 0
         && Word.All(c => char.IsLetterOrDigit(c) || c is '-' or '\'' or '’');
+}
+
+/// <param name="SentenceStart">Where the sentence starts in the whole text.</param>
+/// <param name="Start">Where the marked part starts in the sentence.</param>
+/// <param name="End">Where the marked part ends in the sentence.</param>
+internal sealed record SuggestionPlace(string Sentence, int SentenceStart, int Start, int End)
+{
+    /// <returns>Null when the change touches the marked part or the edge of the sentence.</returns>
+    public SuggestionPlace? After(TextChange change)
+    {
+        var (from, to) = (change.Start - SentenceStart, change.End - SentenceStart);
+        var growth = change.Text.Length - change.Length;
+        if (to <= 0)
+        {
+            return this with { SentenceStart = SentenceStart + growth };
+        }
+
+        if (from >= Sentence.Length)
+        {
+            return this;
+        }
+
+        if (from < 0 || to > Sentence.Length || (from < End && to > Start))
+        {
+            return null;
+        }
+
+        var moved = to <= Start ? growth : 0;
+        return new SuggestionPlace(
+            Sentence[..from] + change.Text + Sentence[to..],
+            SentenceStart,
+            Start + moved,
+            End + moved
+        );
+    }
 }
 
 /// <summary>The original text around a suggestion, shortened to a few words on both sides.</summary>
@@ -87,6 +131,36 @@ public sealed record CorrectionResult(IReadOnlyList<Suggestion> Suggestions, str
             ? CorrectedText
             : accepted.Count == 0 && CorrectedText is not null ? Original
             : Applier?.Invoke(accepted);
+
+    /// <summary>The same result with only the <paramref name="kept"/> suggestions.</summary>
+    public CorrectionResult Only(IReadOnlyList<int> kept) =>
+        new([.. kept.Select(index => Suggestions[index])], CorrectedWith(kept))
+        {
+            Original = Original,
+            Applier = accepted => CorrectedWith([.. accepted.Select(index => kept[index])]),
+        };
+
+    /// <summary>
+    /// The result for the text after one suggestion was put into it, with only the
+    /// <paramref name="remaining"/> suggestions left. Null when that text is unknown.
+    /// </summary>
+    public CorrectionResult? After(int applied, IReadOnlyList<int> remaining)
+    {
+        if (CorrectedWith([applied]) is not { } text || CorrectedWith([applied, .. remaining]) is not { } corrected)
+        {
+            return null;
+        }
+
+        var change = TextChange.Between(Original, text);
+        var suggestions = remaining
+            .Select(index => change is null ? Suggestions[index] : Suggestions[index].Following(change))
+            .ToList();
+        return new CorrectionResult(suggestions, corrected)
+        {
+            Original = text,
+            Applier = accepted => CorrectedWith([applied, .. accepted.Select(index => remaining[index])]),
+        };
+    }
 
     /// <summary>
     /// The parts of the original text to replace, one per suggestion when possible so that
@@ -383,6 +457,7 @@ public sealed partial class TartuNlpCorrector(
         return new Suggestion(before, after, edit.Explanation, edit.Kind, edit.Before)
         {
             Context = SuggestionContext.Around(original, markedStart, markedEnd),
+            Place = new SuggestionPlace(original, edit.Start - start, markedStart, markedEnd),
         };
     }
 

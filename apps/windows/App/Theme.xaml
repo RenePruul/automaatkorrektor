@@ -61,6 +61,33 @@
     <Setter Property="Focusable" Value="False" />
   </Style>
 
+  <Style x:Key="QuietButton" TargetType="Button" BasedOn="{StaticResource SmallButton}">
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="Foreground" Value="{StaticResource Muted}" />
+  </Style>
+
+  <Style TargetType="ScrollBar">
+    <Setter Property="Width" Value="6" />
+    <Setter Property="MinWidth" Value="6" />
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="ScrollBar">
+          <Track x:Name="PART_Track" IsDirectionReversed="True">
+            <Track.Thumb>
+              <Thumb>
+                <Thumb.Template>
+                  <ControlTemplate TargetType="Thumb">
+                    <Border Background="{StaticResource Muted}" Opacity="0.6" CornerRadius="3" />
+                  </ControlTemplate>
+                </Thumb.Template>
+              </Thumb>
+            </Track.Thumb>
+          </Track>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+
   <Style x:Key="Caption" TargetType="TextBlock">
     <Setter Property="Foreground" Value="{StaticResource Muted}" />
     <Setter Property="FontSize" Value="12" />

@@ -13,8 +13,9 @@ dotnet run --project apps/windows/App
 2. Vajuta **Ctrl + Shift + F9** või klõpsa kella kõrval Automaatkorrektori ikoonil.
 3. Vaata soovitused üle. Ebasobiva soovituse jäta vahele; õigesti kirjutatud nime või
    erisõna saad lisada isiklikku sõnastikku.
-4. Vajuta **Paranda tekstis** või sama kiirklahvi uuesti. **Esc** sulgeb soovitused.
-5. Kui tulemus ei sobi, vajuta **Võta tagasi**. Kui oled teksti vahepeal muutnud, kasuta
+4. Vajuta soovituse juures **Paranda** või paranda kõik korraga nupuga **Paranda kõik** või
+   sama kiirklahviga. **Esc** sulgeb soovitused.
+5. Kui tulemus ei sobi, vajuta lõpus **Võta tagasi**: see võtab tagasi kõik tehtud parandused. Kui oled teksti vahepeal muutnud, kasuta
    rakenduses **Ctrl + Z**.
 
 Seadetes saab valida, et Automaatkorrektor käivitub koos Windowsiga.
@@ -24,7 +25,7 @@ Valitud tekst saadetakse sinna interneti kaudu ainult siis, kui oled
 selleks loa andnud ja vajutad kiirklahvi või nuppu. Esimesel korral küsib rakendus luba ise.
 Enne saatmist kontrollib rakendus sinu arvutis, kas tekst on eesti keeles. Muus keeles tekst
 saadetakse ainult siis, kui vajutad **Paranda ikkagi**.
-Rakendus muudab sinu teksti ainult siis, kui vajutad **Paranda tekstis** või
+Rakendus muudab sinu teksti ainult siis, kui vajutad **Paranda**, **Paranda kõik** või
 soovituste nägemise ajal kiirklahvi. Parandatud teksti saab ka kopeerida.
 
 ## Arendamine

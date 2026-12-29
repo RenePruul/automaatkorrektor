@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using System.Runtime.CompilerServices;
 using System.Windows;
 using System.Windows.Automation.Peers;
 using System.Windows.Interop;
@@ -34,6 +35,7 @@ public partial class FlyoutWindow : Window
 
     public event Action? CheckRequested;
     public event Action? ApplyRequested;
+    public event Action<int>? ApplySuggestionRequested;
     public event Action? UndoRequested;
     public event Action? SettingsRequested;
     public event Action? QuitRequested;
@@ -90,14 +92,19 @@ public partial class FlyoutWindow : Window
         ConsentPanel.Visibility = VisibleWhen(state is CheckState.CorrectionConsentRequired);
         CorrectButton.Visibility = VisibleWhen(state is CheckState.OtherLanguage);
         CorrectionPanel.Visibility = VisibleWhen(shown.Count > 0);
-        Suggestions.ItemsSource = shown.Select(SuggestionRow.For).ToList();
-        ApplyButton.Visibility = VisibleWhen(_controller.CanApply);
-        CopyButton.Visibility = VisibleWhen(_controller.CanApply);
+        Suggestions.ItemsSource = shown
+            .Select(suggestion => SuggestionRow.For(suggestion, _controller.CorrectedText is not null))
+            .ToList();
+        SuggestionScroll.MaxHeight = Math.Clamp(SystemParameters.WorkArea.Height - 260, 160, 460);
+        CorrectionPanel.IsEnabled = state is not CheckState.Applying; // One suggestion is being put into the text.
+        ApplyButton.Visibility = VisibleWhen(_controller.CorrectedText is not null && shown.Count > 1);
+        CopyButton.Visibility = VisibleWhen(_controller.CorrectedText is not null);
+        CopyButton.Margin = new Thickness(shown.Count > 1 ? 8 : 0, 0, 0, 0);
         CopyButton.Content = "Kopeeri";
         KeyHint.Text = _keyHint();
-        KeyHint.Visibility = VisibleWhen(_controller.CanApply && KeyHint.Text.Length > 0);
-        ShortcutLabel.Visibility = VisibleWhen(!_controller.CanApply); // The shortcut applies the suggestions then.
-        UndoButton.Visibility = VisibleWhen(state is CheckState.Applied { CanUndo: true });
+        KeyHint.Visibility = VisibleWhen(_controller.CorrectedText is not null && KeyHint.Text.Length > 0);
+        Menu.Visibility = VisibleWhen(shown.Count == 0); // The suggestions need the room.
+        UndoButton.Visibility = VisibleWhen(_controller.CanUndo);
         CheckButton.IsEnabled =
             state is not (CheckState.Checking or CheckState.Correcting or CheckState.Applying or CheckState.Undoing);
         UIElementAutomationPeer
@@ -159,6 +166,9 @@ public partial class FlyoutWindow : Window
 
     private void OnApply(object sender, RoutedEventArgs e) => ApplyRequested?.Invoke();
 
+    private void OnApplySuggestion(object sender, RoutedEventArgs e) =>
+        ApplySuggestionRequested?.Invoke((int)((FrameworkElement)sender).Tag);
+
     private void OnUndo(object sender, RoutedEventArgs e) => UndoRequested?.Invoke();
 
     private void OnDismissSuggestion(object sender, RoutedEventArgs e) =>
@@ -209,14 +219,22 @@ internal sealed record SuggestionRow(
     string KindName,
     Brush KindBrush,
     Visibility WordVisibility,
-    SuggestionContext? Context
+    Visibility ApplyVisibility,
+    string Left,
+    string Right
 )
 {
-    public Visibility ContextVisibility => Context is null ? Visibility.Collapsed : Visibility.Visible;
+    // Rows with equal values would share one entry in UI Automation, and screen readers would miss some.
+    public bool Equals(SuggestionRow? other) => ReferenceEquals(this, other);
+
+    public override int GetHashCode() => RuntimeHelpers.GetHashCode(this);
+
+    public Visibility ExplanationVisibility =>
+        string.IsNullOrWhiteSpace(Explanation) ? Visibility.Collapsed : Visibility.Visible;
 
     public string Description => $"{KindName}: {Before} → {After}. {Explanation}";
 
-    public static SuggestionRow For(ShownSuggestion shown)
+    public static SuggestionRow For(ShownSuggestion shown, bool canApply)
     {
         var suggestion = shown.Suggestion;
         var (name, brush) = suggestion.Kind switch
@@ -234,7 +252,9 @@ internal sealed record SuggestionRow(
             name,
             (Brush)Application.Current.FindResource(brush),
             suggestion.IsSingleWord ? Visibility.Visible : Visibility.Collapsed,
-            suggestion.Context
+            canApply ? Visibility.Visible : Visibility.Collapsed,
+            suggestion.Context?.Left ?? "",
+            suggestion.Context?.Right ?? ""
         );
     }
 }
