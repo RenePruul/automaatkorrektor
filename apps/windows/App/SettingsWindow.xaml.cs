@@ -1,6 +1,5 @@
 using System.Windows;
 using System.Windows.Input;
-using System.Windows.Interop;
 using Automaatkorrektor.Core;
 
 namespace Automaatkorrektor.App;
@@ -78,18 +77,6 @@ public partial class SettingsWindow : Window
     {
         _words = _words.Without((string)((FrameworkElement)sender).Tag);
         RefreshWords();
-    }
-
-    protected override void OnSourceInitialized(EventArgs e)
-    {
-        base.OnSourceInitialized(e);
-        var enabled = 1;
-        _ = NativeMethods.DwmSetWindowAttribute(
-            new WindowInteropHelper(this).Handle,
-            NativeMethods.DwmUseImmersiveDarkMode,
-            ref enabled,
-            sizeof(int)
-        );
     }
 
     protected override void OnClosed(EventArgs e)

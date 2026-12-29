@@ -20,7 +20,6 @@ internal static class NativeMethods
     public const uint ProcessQueryLimitedInformation = 0x1000;
     public const uint TokenQuery = 0x0008;
     public const int TokenIntegrityLevel = 25;
-    public const int DwmUseImmersiveDarkMode = 20;
 
     public delegate void WinEventHandler(
         IntPtr hook,
@@ -145,9 +144,6 @@ internal static class NativeMethods
 
     [DllImport("kernel32.dll")]
     public static extern IntPtr GlobalFree(IntPtr memory);
-
-    [DllImport("dwmapi.dll")]
-    public static extern int DwmSetWindowAttribute(IntPtr window, int attribute, ref int value, int size);
 
     [DllImport("kernel32.dll", SetLastError = true)]
     public static extern IntPtr OpenProcess(uint access, bool inherit, int processId);

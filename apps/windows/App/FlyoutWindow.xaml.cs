@@ -40,9 +40,14 @@ public partial class FlyoutWindow : Window
     public event Action? SettingsRequested;
     public event Action? QuitRequested;
 
-    public void Open(string shortcutLabel)
+    /// <param name="isShortcutActive">False when another application uses the shortcut.</param>
+    public void Open(string? shortcut, bool isShortcutActive)
     {
-        ShortcutLabel.Text = shortcutLabel;
+        var canPress = shortcut is not null && isShortcutActive;
+        GuidePress.Text = canPress ? "Vajuta" : "Vajuta allpool „Paranda tekst“.";
+        GuideKeys.Visibility = VisibleWhen(canPress);
+        GuideShortcut.Text = shortcut;
+        ShortcutLabel.Text = shortcut is null || isShortcutActive ? shortcut : "kiirklahv on hõivatud";
         Show();
         MoveToCorner();
     }
@@ -89,6 +94,8 @@ public partial class FlyoutWindow : Window
             _ => ("\uE895", "Accent"),
         };
         StatusIcon.Foreground = (Brush)FindResource(brush);
+        Guide.Visibility = VisibleWhen(state is CheckState.Ready);
+        Status.Visibility = VisibleWhen(state is not CheckState.Ready);
         ConsentPanel.Visibility = VisibleWhen(state is CheckState.CorrectionConsentRequired);
         CorrectButton.Visibility = VisibleWhen(state is CheckState.OtherLanguage);
         CorrectionPanel.Visibility = VisibleWhen(shown.Count > 0);
@@ -135,9 +142,10 @@ public partial class FlyoutWindow : Window
 
     private void MoveToCorner()
     {
+        const double Gap = 2; // The window has an empty edge of 10 for its shadow.
         var area = SystemParameters.WorkArea;
-        Left = area.Right - ActualWidth - 12;
-        Top = area.Bottom - ActualHeight - 12;
+        Left = area.Right - ActualWidth - Gap;
+        Top = area.Bottom - ActualHeight - Gap;
     }
 
     private void OnClose(object sender, RoutedEventArgs e) => Dismiss();
