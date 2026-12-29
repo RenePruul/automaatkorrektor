@@ -51,6 +51,60 @@ public sealed class LanguageCheckControllerTests : IDisposable
     }
 
     [Fact]
+    public async Task The_whole_field_is_corrected_when_nothing_is_selected()
+    {
+        Allow();
+        _reader.HasSelection = false;
+        _corrector.Next = Separate;
+        await _controller.CheckAsync();
+        Assert.Equal(["kogu Tere"], _corrector.Texts);
+        await _controller.ApplySuggestionAsync(0);
+        Assert.True(_replacer.IsWholeField);
+        await _controller.ApplySuggestionAsync(0);
+        Assert.True(_replacer.IsWholeField);
+
+        _replacer.Problem = SelectionProblem.TextChanged;
+        await _controller.ApplySuggestionAsync(0);
+        Assert.Contains("on muutunud", Presentation.For(_controller.State, 1).Detail);
+    }
+
+    [Fact]
+    public async Task A_selection_is_not_replaced_as_a_whole_field()
+    {
+        Allow();
+        _corrector.Next = Separate;
+        await _controller.CheckAsync();
+        await _controller.ApplyAsync();
+        Assert.False(_replacer.IsWholeField);
+    }
+
+    [Fact]
+    public async Task Consent_for_selected_text_does_not_cover_the_whole_field()
+    {
+        _settings.Save(_settings.Current with { AllowCorrections = true });
+        _reader.HasSelection = false;
+        await _controller.CheckAsync();
+        Assert.Equal(new CheckState.CorrectionConsentRequired(), _controller.State);
+        Assert.Empty(_corrector.Texts);
+
+        _controller.GrantConsent();
+        Assert.True(_files.Open().Current.AllowWholeField);
+        await _controller.CheckAsync();
+        Assert.Equal(["kogu Tere"], _corrector.Texts);
+    }
+
+    [Fact]
+    public async Task Correcting_another_language_anyway_remembers_the_whole_field()
+    {
+        Allow();
+        _reader.HasSelection = false;
+        _detector.Verdict = LanguageVerdict.NotEstonian;
+        await _controller.CheckAsync();
+        await _controller.CorrectAnywayAsync();
+        Assert.True(Assert.IsType<CheckState.Corrected>(_controller.State).IsWholeField);
+    }
+
+    [Fact]
     public async Task Consent_revoked_during_the_read_stops_before_sending()
     {
         Allow();
@@ -533,6 +587,19 @@ public sealed class LanguageCheckControllerTests : IDisposable
     }
 
     [Fact]
+    public async Task Shortcut_checks_the_whole_field_when_the_selection_is_gone()
+    {
+        Allow();
+        _corrector.Next = Three;
+        await _controller.CheckOrApplyAsync();
+        _reader.HasSelection = false;
+        _replacer.Problem = SelectionProblem.NoSelection;
+        await _controller.CheckOrApplyAsync();
+        Assert.Equal(["Tere", "kogu Tere"], _corrector.Texts);
+        Assert.True(Assert.IsType<CheckState.Corrected>(_controller.State).IsWholeField);
+    }
+
+    [Fact]
     public async Task Shortcut_never_gives_consent()
     {
         await _controller.CheckOrApplyAsync();
@@ -564,7 +631,7 @@ public sealed class LanguageCheckControllerTests : IDisposable
         await _controller.ApplyAsync();
     }
 
-    private void Allow() => _settings.Save(_settings.Current with { AllowCorrections = true });
+    private void Allow() => _settings.Save(_settings.Current with { AllowCorrections = true, AllowWholeField = true });
 
     private sealed class FakeReader : ISelectionReader
     {
@@ -577,8 +644,15 @@ public sealed class LanguageCheckControllerTests : IDisposable
         {
             Reads++;
             OnRead?.Invoke();
-            return Pending?.Task ?? Task.FromResult(Text);
+            return HasSelection
+                ? Pending?.Task ?? Task.FromResult(Text)
+                : throw new SelectionException(SelectionProblem.NoSelection);
         }
+
+        public bool HasSelection { get; set; } = true;
+
+        public Task<string> ReadFieldAsync(CancellationToken cancellation, int maximumLength = SelectedTextReader.MaximumLength) =>
+            Task.FromResult("kogu " + Text);
     }
 
     private sealed class FakeDetector : ILanguageDetector
@@ -627,15 +701,19 @@ public sealed class LanguageCheckControllerTests : IDisposable
 
         public bool KeepSelected { get; private set; }
 
+        public bool IsWholeField { get; private set; }
+
         public bool LosesSelection { get; set; }
 
         public async Task<Replacement> ReplaceAsync(
             string expectedText,
             IReadOnlyList<TextChange> changes,
             bool keepSelected,
+            bool isWholeField,
             CancellationToken cancellation
         )
         {
+            IsWholeField = isWholeField;
             (Expected, Changes, KeepSelected) = (expectedText, changes, keepSelected);
             if (Problem is { } problem)
             {

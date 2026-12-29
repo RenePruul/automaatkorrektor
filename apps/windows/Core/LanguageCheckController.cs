@@ -15,8 +15,13 @@ public abstract record CheckState
 
     /// <param name="AlreadyApplied">How many suggestions are already in the text.</param>
     /// <param name="Problem">Why the shown suggestions cannot be applied yet.</param>
-    public sealed record Corrected(CorrectionResult Result, int AlreadyApplied = 0, SelectionProblem? Problem = null)
-        : CheckState;
+    /// <param name="IsWholeField">Nothing was selected, so all text of the field was checked.</param>
+    public sealed record Corrected(
+        CorrectionResult Result,
+        int AlreadyApplied = 0,
+        SelectionProblem? Problem = null,
+        bool IsWholeField = false
+    ) : CheckState;
 
     /// <param name="Rest">The suggestions that stay on screen while one is put into the text.</param>
     public sealed record Applying(CorrectionResult? Rest = null) : CheckState;
@@ -45,7 +50,9 @@ public sealed class LanguageCheckController(
     private CancellationTokenSource? _active;
 
     /// <summary>Text in another language, kept only while the user may still ask to correct it.</summary>
-    private string? _otherLanguageText;
+    private CheckedText? _otherLanguageText;
+
+    private sealed record CheckedText(string Text, bool IsWholeField);
 
     /// <summary>Takes back the corrections made since the last check.</summary>
     private ITextUndo? _undo;
@@ -131,14 +138,14 @@ public sealed class LanguageCheckController(
     public Task ApplyAsync()
     {
         if (
-            State is not CheckState.Corrected { Result: var result, AlreadyApplied: var applied }
+            State is not CheckState.Corrected { Result: var result } shown
             || result.ChangesFor(AcceptedIndexes()) is not { Count: > 0 } changes
         )
         {
             return Task.CompletedTask;
         }
 
-        return ReplaceAsync(result, changes, applied, rest: null, canReturn: applied > 0);
+        return ReplaceAsync(shown, changes, rest: null, canReturn: shown.AlreadyApplied > 0);
     }
 
     /// <summary>Puts one suggestion into the application and keeps the others for the changed text.</summary>
@@ -146,7 +153,7 @@ public sealed class LanguageCheckController(
     {
         var accepted = AcceptedIndexes();
         if (
-            State is not CheckState.Corrected { Result: var result, AlreadyApplied: var applied }
+            State is not CheckState.Corrected { Result: var result } shown
             || !accepted.Remove(index)
             || result.ChangesFor([index]) is not { Count: > 0 } changes
         )
@@ -155,18 +162,18 @@ public sealed class LanguageCheckController(
         }
 
         var rest = accepted.Count > 0 ? result.After(index, accepted) : null;
-        return ReplaceAsync(result, changes, applied, rest, canReturn: true);
+        return ReplaceAsync(shown, changes, rest, canReturn: true);
     }
 
     /// <param name="canReturn">Shows the suggestions again when nothing could be changed.</param>
     private Task ReplaceAsync(
-        CorrectionResult result,
+        CheckState.Corrected current,
         IReadOnlyList<TextChange> changes,
-        int applied,
         CorrectionResult? rest,
         bool canReturn
     )
     {
+        var (result, applied, _, isWholeField) = current;
         var shown = result.Only(AcceptedIndexes());
         var previous = _undo;
         return PublishAsync(
@@ -177,13 +184,20 @@ public sealed class LanguageCheckController(
                 try
                 {
                     replacement = await ChangeTextAsync(
-                        () => replacer.ReplaceAsync(result.Original, changes, keepSelected: rest is not null, cancellation)
+                        () =>
+                            replacer.ReplaceAsync(
+                                result.Original,
+                                changes,
+                                keepSelected: rest is not null,
+                                isWholeField,
+                                cancellation
+                            )
                     );
                 }
                 catch (SelectionException error) when (canReturn && error.Problem != SelectionProblem.PartlyChanged)
                 {
                     _undo = cancellation.IsCancellationRequested ? null : previous;
-                    return new CheckState.Corrected(shown, applied, error.Problem);
+                    return new CheckState.Corrected(shown, applied, error.Problem, isWholeField);
                 }
 
                 var undo = replacement.Undo;
@@ -198,7 +212,8 @@ public sealed class LanguageCheckController(
                     : new CheckState.Corrected(
                         rest,
                         applied + changes.Count,
-                        replacement.IsSelected ? null : SelectionProblem.NoSelection
+                        replacement.IsSelected ? null : SelectionProblem.NoSelection,
+                        isWholeField
                     );
             }
         );
@@ -206,7 +221,7 @@ public sealed class LanguageCheckController(
 
     /// <summary>
     /// What the shortcut does: applies the shown suggestions, or checks the selected text when
-    /// there are none or when the user has selected something else meanwhile.
+    /// there are none or when the user has selected something else or nothing meanwhile.
     /// </summary>
     public async Task CheckOrApplyAsync()
     {
@@ -216,7 +231,7 @@ public sealed class LanguageCheckController(
             if (
                 State
                 is not (
-                    CheckState.Blocked { Problem: SelectionProblem.TextChanged }
+                    CheckState.Blocked { Problem: SelectionProblem.TextChanged or SelectionProblem.NoSelection }
                     or CheckState.Corrected { Problem: SelectionProblem.TextChanged }
                 )
             )
@@ -280,13 +295,13 @@ public sealed class LanguageCheckController(
     /// <summary>Corrects text that does not seem Estonian.</summary>
     public Task CorrectAnywayAsync()
     {
-        if (State is not CheckState.OtherLanguage || _otherLanguageText is not { } text)
+        if (State is not CheckState.OtherLanguage || _otherLanguageText is not { } found)
         {
             return Task.CompletedTask;
         }
 
         _otherLanguageText = null;
-        return PublishAsync(new CheckState.Correcting(), cancellation => CorrectAsync(text, cancellation));
+        return PublishAsync(new CheckState.Correcting(), cancellation => CorrectAsync(found, cancellation));
     }
 
     private async Task PublishAsync(CheckState progress, Func<CancellationToken, Task<CheckState>> run)
@@ -336,7 +351,7 @@ public sealed class LanguageCheckController(
     {
         if (State is CheckState.CorrectionConsentRequired)
         {
-            settings.Save(settings.Current with { AllowCorrections = true });
+            settings.Save(settings.Current with { AllowCorrections = true, AllowWholeField = true });
             State = new CheckState.Ready();
         }
     }
@@ -348,8 +363,12 @@ public sealed class LanguageCheckController(
             return new CheckState.CorrectionConsentRequired();
         }
 
-        var text = await reader.ReadAsync(cancellation);
+        var (text, isWholeField) = await ReadAsync(cancellation);
         cancellation.ThrowIfCancellationRequested();
+        if (isWholeField && !settings.Current.AllowWholeField)
+        {
+            return new CheckState.CorrectionConsentRequired(); // The earlier consent was only for selected text.
+        }
 
         var words = EmbeddedObjects.Hide(text);
         if (string.IsNullOrWhiteSpace(words))
@@ -361,12 +380,25 @@ public sealed class LanguageCheckController(
         cancellation.ThrowIfCancellationRequested();
         if (isOtherLanguage)
         {
-            _otherLanguageText = text;
+            _otherLanguageText = new CheckedText(text, isWholeField);
             return new CheckState.OtherLanguage();
         }
 
         State = new CheckState.Correcting();
-        return await CorrectAsync(text, cancellation);
+        return await CorrectAsync(new CheckedText(text, isWholeField), cancellation);
+    }
+
+    /// <summary>Reads the selected text, or all text of the field when nothing is selected.</summary>
+    private async Task<CheckedText> ReadAsync(CancellationToken cancellation)
+    {
+        try
+        {
+            return new CheckedText(await reader.ReadAsync(cancellation), IsWholeField: false);
+        }
+        catch (SelectionException error) when (error.Problem == SelectionProblem.NoSelection)
+        {
+            return new CheckedText(await reader.ReadFieldAsync(cancellation), IsWholeField: true);
+        }
     }
 
     /// <summary>Language detection only helps, so corrections work without it as well.</summary>
@@ -383,9 +415,12 @@ public sealed class LanguageCheckController(
     }
 
     /// <summary>Consent may have been revoked while the text was being read.</summary>
-    private async Task<CheckState> CorrectAsync(string text, CancellationToken cancellation) =>
+    private async Task<CheckState> CorrectAsync(CheckedText found, CancellationToken cancellation) =>
         settings.Current.AllowCorrections
-            ? new CheckState.Corrected(await corrector.CorrectAsync(text, cancellation))
+            ? new CheckState.Corrected(
+                await corrector.CorrectAsync(found.Text, cancellation),
+                IsWholeField: found.IsWholeField
+            )
             : new CheckState.CorrectionConsentRequired();
 
     private void CancelActive()

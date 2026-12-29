@@ -5,6 +5,24 @@ using Automaatkorrektor.Core;
 
 namespace Automaatkorrektor.App;
 
+/// <param name="Offset">How many characters are before the caret; -1 when that is unknown.</param>
+/// <param name="IsParagraphStart">
+/// Tells the start of a paragraph from the end of the one before it. Firefox has no line break
+/// between them, so both have the same offset.
+/// </param>
+internal sealed record CaretPlace(int Offset, bool IsParagraphStart)
+{
+    public static CaretPlace At(TextPatternRange caret, int offset)
+    {
+        var paragraph = caret.Clone();
+        paragraph.ExpandToEnclosingUnit(TextUnit.Paragraph);
+        return new CaretPlace(
+            offset,
+            paragraph.CompareEndpoints(TextPatternRangeEndpoint.Start, caret, TextPatternRangeEndpoint.Start) == 0
+        );
+    }
+}
+
 /// <summary>
 /// The text of a whole field, for taking corrections back only while it is exactly as they left
 /// it. Otherwise that would remove what the user typed afterwards.
@@ -119,6 +137,48 @@ internal static class FieldText
         }
     }
 
+    public static bool TrySetCaret(AutomationElement element, CaretPlace caret)
+    {
+        if (caret.Offset < 0)
+        {
+            return false;
+        }
+
+        try
+        {
+            var all = ((TextPattern)element.GetCurrentPattern(TextPattern.Pattern)).DocumentRange;
+            if (Find(all, caret.Offset, 0) is not { } place)
+            {
+                return false;
+            }
+
+            if (caret.IsParagraphStart && !CaretPlace.At(place, caret.Offset).IsParagraphStart)
+            {
+                var next = place.Clone();
+                var before = all.Clone();
+                if (next.Move(TextUnit.Paragraph, 1) == 1)
+                {
+                    next.MoveEndpointByRange(TextPatternRangeEndpoint.End, next, TextPatternRangeEndpoint.Start);
+                    before.MoveEndpointByRange(TextPatternRangeEndpoint.End, next, TextPatternRangeEndpoint.Start);
+                    place = before.GetText(-1).Length == caret.Offset ? next : place;
+                }
+            }
+
+            return Select(element, place);
+        }
+        catch (Exception error)
+            when (error
+                    is ElementNotAvailableException
+                        or InvalidOperationException
+                        or ArgumentException
+                        or TimeoutException
+                        or COMException
+            )
+        {
+            return false;
+        }
+    }
+
     /// <summary>
     /// Selects the range and checks that it really is selected. Chrome drops the selection when an
     /// end of the range is at the edge of the field instead of in its text, so the ends are then
@@ -130,6 +190,11 @@ internal static class FieldText
         if (TrySelectOnce(range))
         {
             return true;
+        }
+
+        if (wanted.Length == 0)
+        {
+            return false; // Moving the ends would select a character.
         }
 
         var inside = range.Clone();

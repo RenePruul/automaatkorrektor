@@ -95,11 +95,11 @@
 
       <StackPanel x:Name="Menu">
         <Button x:Name="CheckButton" Style="{StaticResource MenuRow}" Click="OnCheck"
-                AutomationProperties.AutomationId="Check" AutomationProperties.Name="Paranda valitud tekst">
+                AutomationProperties.AutomationId="Check" AutomationProperties.Name="Paranda tekst">
           <DockPanel>
             <TextBlock FontFamily="{StaticResource Icons}" Width="26" VerticalAlignment="Center" Text="&#xE768;" />
             <TextBlock x:Name="ShortcutLabel" DockPanel.Dock="Right" Style="{StaticResource Caption}" VerticalAlignment="Center" />
-            <TextBlock Text="Paranda valitud tekst" />
+            <TextBlock Text="Paranda tekst" />
           </DockPanel>
         </Button>
         <Button Style="{StaticResource MenuRow}" Click="OnSettings"

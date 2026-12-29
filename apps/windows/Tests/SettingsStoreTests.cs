@@ -24,7 +24,8 @@ public sealed class SettingsStoreTests : IDisposable
             null,
             CopyFromGoogleDocs: true,
             AllowCorrections: true,
-            PersonalWords: new PersonalDictionary(["Tamm", "ÕS", "e-kiri"])
+            PersonalWords: new PersonalDictionary(["Tamm", "ÕS", "e-kiri"]),
+            AllowWholeField: true
         );
         _files.Open().Save(saved);
         Assert.Equal(saved, _files.Open().Current);

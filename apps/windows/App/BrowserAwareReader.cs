@@ -32,13 +32,20 @@ internal sealed class BrowserAwareReader : ISelectionReader
     /// Firefox can leave out the text around images the first time it is asked, so a selection
     /// with images is read until it stays the same.
     /// </summary>
-    public async Task<string> ReadAsync(CancellationToken cancellation, int maximumLength = SelectedTextReader.MaximumLength)
+    public Task<string> ReadAsync(CancellationToken cancellation, int maximumLength = SelectedTextReader.MaximumLength) =>
+        ReadSettledAsync(() => ReadOnceAsync(cancellation, maximumLength), cancellation);
+
+    /// <summary>The selection is always read first, which prepares the browser.</summary>
+    public Task<string> ReadFieldAsync(CancellationToken cancellation, int maximumLength = SelectedTextReader.MaximumLength) =>
+        ReadSettledAsync(() => _reader.ReadFieldAsync(cancellation, maximumLength), cancellation);
+
+    private static async Task<string> ReadSettledAsync(Func<Task<string>> read, CancellationToken cancellation)
     {
-        var text = await ReadOnceAsync(cancellation, maximumLength);
+        var text = await read();
         for (var attempt = 0; attempt < 5 && text.Contains(EmbeddedObjects.Placeholder); attempt++)
         {
             await Task.Delay(100, cancellation);
-            var again = await ReadOnceAsync(cancellation, maximumLength);
+            var again = await read();
             if (again == text)
             {
                 break;

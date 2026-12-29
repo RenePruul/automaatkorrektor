@@ -9,7 +9,8 @@ ja internetiühendus.
 dotnet run --project apps/windows/App
 ```
 
-1. Vali tekst Notepadis või mõnel Firefoxi või Chrome'i tekstiväljal, näiteks Gmaili kirjas.
+1. Klõpsa Notepadis või mõnel Firefoxi või Chrome'i tekstiväljal, näiteks Gmaili kirjas.
+   Kui soovid parandada ainult osa tekstist, vali see. Google Docsis tuleb tekst alati valida.
 2. Vajuta **Ctrl + Shift + F9** või klõpsa kella kõrval Automaatkorrektori ikoonil.
 3. Vaata soovitused üle. Ebasobiva soovituse jäta vahele; õigesti kirjutatud nime või
    erisõna saad lisada isiklikku sõnastikku.
@@ -21,7 +22,7 @@ dotnet run --project apps/windows/App
 Seadetes saab valida, et Automaatkorrektor käivitub koos Windowsiga.
 
 Parandusi pakub Tartu Ülikooli avalik [TartuNLP korrektor](https://api.tartunlp.ai/grammar/docs).
-Valitud tekst saadetakse sinna interneti kaudu ainult siis, kui oled
+Valitud tekst või, kui midagi pole valitud, kogu välja tekst saadetakse sinna interneti kaudu ainult siis, kui oled
 selleks loa andnud ja vajutad kiirklahvi või nuppu. Esimesel korral küsib rakendus luba ise.
 Enne saatmist kontrollib rakendus sinu arvutis, kas tekst on eesti keeles. Muus keeles tekst
 saadetakse ainult siis, kui vajutad **Paranda ikkagi**.

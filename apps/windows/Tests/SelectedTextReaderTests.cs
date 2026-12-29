@@ -37,6 +37,26 @@ public class SelectedTextReaderTests
     }
 
     [Fact]
+    public async Task All_text_is_read_only_while_nothing_is_selected()
+    {
+        var caret = new SelectedTextReader(() => new FakeElement { HasSingleSelection = false });
+        Assert.Equal("Tere", await caret.ReadFieldAsync(CancellationToken.None));
+        var selected = new SelectedTextReader(() => new FakeElement());
+        var error = await Assert.ThrowsAsync<SelectionException>(() => selected.ReadFieldAsync(CancellationToken.None));
+        Assert.Equal(SelectionProblem.NoSelection, error.Problem);
+    }
+
+    [Fact]
+    public async Task A_password_field_is_not_read_as_a_whole()
+    {
+        var element = new FakeElement { HasSingleSelection = false, IsPassword = true };
+        var error = await Assert.ThrowsAsync<SelectionException>(
+            () => new SelectedTextReader(() => element).ReadFieldAsync(CancellationToken.None)
+        );
+        Assert.Equal((SelectionProblem.PasswordField, 0), (error.Problem, element.Reads));
+    }
+
+    [Fact]
     public async Task Missing_focus_is_unsupported()
     {
         var error = await Assert.ThrowsAsync<SelectionException>(() => Read(null));
@@ -123,6 +143,8 @@ public class SelectedTextReaderTests
         public int Reads { get; private set; }
 
         public ISelectedRange? GetSelection() => HasSingleSelection ? this : null;
+
+        public ISelectedRange? GetAll() => HasSingleSelection ? null : this;
 
         public bool IsSameAs(IFocusedElement other) => other is FakeElement fake && fake.Id == Id;
 
