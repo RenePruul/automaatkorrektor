@@ -138,12 +138,7 @@ public partial class App : Application
         }
     }
 
-    private void OpenFlyout() =>
-        _flyout.Open(
-            _settings.Current.Shortcut is not { } shortcut ? string.Empty
-            : _hotkey.IsActive ? shortcut.Display
-            : "kiirklahv on hõivatud"
-        );
+    private void OpenFlyout() => _flyout.Open(_settings.Current.Shortcut?.Display, _hotkey.IsActive);
 
     private async void OnHotkey()
     {

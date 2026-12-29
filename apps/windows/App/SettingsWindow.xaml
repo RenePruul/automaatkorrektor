@@ -1,84 +1,145 @@
 <Window x:Class="Automaatkorrektor.App.SettingsWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="Automaatkorrektori seaded" Width="520" SizeToContent="Height" ResizeMode="NoResize"
-        WindowStartupLocation="CenterScreen" Background="{StaticResource Surface}" Foreground="{StaticResource Text}"
+        Title="Automaatkorrektori seaded" Icon="Icon/automaatkorrektor.ico"
+        Width="520" SizeToContent="Height" ResizeMode="NoResize"
+        MaxHeight="{Binding Source={x:Static SystemParameters.WorkArea}, Path=Height}"
+        WindowStartupLocation="CenterScreen" Background="{StaticResource Tint}" Foreground="{StaticResource Text}"
         FontFamily="Segoe UI" FontSize="13" UseLayoutRounding="True">
   <Window.Resources>
     <Style TargetType="TextBox">
       <Setter Property="Background" Value="{StaticResource Field}" />
       <Setter Property="Foreground" Value="{StaticResource Text}" />
       <Setter Property="CaretBrush" Value="{StaticResource Text}" />
-      <Setter Property="BorderBrush" Value="{StaticResource Line}" />
-      <Setter Property="Padding" Value="8,6" />
+      <Setter Property="SelectionBrush" Value="{StaticResource Accent}" />
+      <Setter Property="BorderBrush" Value="{StaticResource Outline}" />
+      <Setter Property="Padding" Value="7,6" />
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="TextBox">
+            <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                    BorderThickness="1" CornerRadius="6">
+              <ScrollViewer x:Name="PART_ContentHost" Focusable="False" />
+            </Border>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+      <Style.Triggers>
+        <Trigger Property="IsKeyboardFocused" Value="True">
+          <Setter Property="BorderBrush" Value="{StaticResource Accent}" />
+          <Setter Property="Background" Value="{StaticResource Surface}" />
+        </Trigger>
+      </Style.Triggers>
     </Style>
     <Style TargetType="CheckBox">
       <Setter Property="Foreground" Value="{StaticResource Text}" />
-      <Setter Property="VerticalContentAlignment" Value="Center" />
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="CheckBox">
+            <StackPanel Orientation="Horizontal" Background="Transparent">
+              <Border x:Name="Box" Width="18" Height="18" CornerRadius="4" BorderThickness="1.5" VerticalAlignment="Center"
+                      Background="{StaticResource Surface}" BorderBrush="{StaticResource Outline}">
+                <TextBlock x:Name="Mark" FontFamily="{StaticResource Icons}" FontSize="12" FontWeight="Bold" Text="&#xE73E;"
+                           Foreground="{StaticResource Surface}" HorizontalAlignment="Center" VerticalAlignment="Center"
+                           Visibility="Hidden" />
+              </Border>
+              <ContentPresenter Margin="9,0,0,0" VerticalAlignment="Center" />
+            </StackPanel>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="Box" Property="BorderBrush" Value="{StaticResource Accent}" />
+              </Trigger>
+              <Trigger Property="IsChecked" Value="True">
+                <Setter TargetName="Box" Property="Background" Value="{StaticResource Accent}" />
+                <Setter TargetName="Box" Property="BorderBrush" Value="{StaticResource Accent}" />
+                <Setter TargetName="Box" Property="BorderThickness" Value="0" />
+                <Setter TargetName="Mark" Property="Visibility" Value="Visible" />
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
     </Style>
   </Window.Resources>
-  <StackPanel>
-    <StackPanel Margin="22,18,22,20">
-      <TextBlock Style="{StaticResource Heading}" Text="Kiirklahv" />
-      <DockPanel>
-        <Button DockPanel.Dock="Right" Style="{StaticResource BaseButton}" Margin="8,0,0,0" Content="Eemalda" Click="OnClearShortcut" />
-        <Button DockPanel.Dock="Right" Style="{StaticResource BaseButton}" Margin="8,0,0,0" Content="Vaikimisi" Click="OnDefaultShortcut" />
-        <TextBox x:Name="ShortcutBox" AutomationProperties.AutomationId="Shortcut" AutomationProperties.Name="Kiirklahv"
-                 IsReadOnly="True" PreviewKeyDown="OnShortcutKeyDown"
-                 GotKeyboardFocus="OnShortcutFocused" LostKeyboardFocus="OnShortcutBlurred" />
-      </DockPanel>
-      <TextBlock x:Name="ShortcutNote" AutomationProperties.AutomationId="ShortcutNote" Style="{StaticResource Caption}" Margin="0,6,0,0" />
-
-      <Border Height="1" Margin="0,18" Background="{StaticResource Line}" />
-
-      <CheckBox x:Name="AutostartToggle" AutomationProperties.AutomationId="Autostart" Content="Käivita koos Windowsiga"
-                FontWeight="SemiBold" />
-      <TextBlock Style="{StaticResource Caption}" Margin="20,4,0,14"
-                 Text="Rakendus ootab pärast sisselogimist kella kõrval ega ava akent." />
-      <CheckBox x:Name="CorrectionsToggle" AutomationProperties.AutomationId="Corrections" Content="Luba teksti parandamine"
-                FontWeight="SemiBold" />
-      <TextBlock Style="{StaticResource Caption}" Margin="20,4,0,14"
-                 Text="Kui küsid parandusi, saadetakse valitud tekst Tartu Ülikooli teenusele api.tartunlp.ai. Kui midagi pole valitud, saadetakse kogu välja tekst. Ilma loata parandada ei saa." />
-      <CheckBox x:Name="GoogleDocsToggle" AutomationProperties.AutomationId="GoogleDocs" Content="Luba kasutamine Google Docsis"
-                FontWeight="SemiBold" />
-      <TextBlock Style="{StaticResource Caption}" Margin="20,4,0,0"
-                 Text="Valitud tekst loetakse ja parandus pannakse teksti lõikelaua kaudu ning varasem sisu taastatakse. Loetud tekst võib jääda Windowsi lõikelaua ajalukku." />
-
-      <Border Height="1" Margin="0,18" Background="{StaticResource Line}" />
-
-      <TextBlock Style="{StaticResource Heading}" Text="Isiklik sõnastik" />
-      <TextBlock Style="{StaticResource Caption}" Margin="0,0,0,8"
-                 Text="Neid sõnu ei märgita kirjaveaks. Sõnastik on ainult selles arvutis." />
-      <DockPanel>
-        <Button DockPanel.Dock="Right" Style="{StaticResource BaseButton}" Margin="8,0,0,0" Content="Lisa"
-                AutomationProperties.AutomationId="AddDictionaryWord" Click="OnAddWord" />
-        <TextBox x:Name="WordBox" AutomationProperties.AutomationId="DictionaryWord" AutomationProperties.Name="Uus sõna"
-                 MaxLength="60" PreviewKeyDown="OnWordKeyDown" />
-      </DockPanel>
-      <ItemsControl x:Name="WordList" AutomationProperties.AutomationId="Dictionary" AutomationProperties.Name="Isiklik sõnastik"
-                    Margin="0,8,0,0">
-        <ItemsControl.Template>
-          <ControlTemplate TargetType="ItemsControl">
-            <ScrollViewer MaxHeight="120" VerticalScrollBarVisibility="Auto" Focusable="False">
-              <ItemsPresenter />
-            </ScrollViewer>
-          </ControlTemplate>
-        </ItemsControl.Template>
-        <ItemsControl.ItemTemplate>
-          <DataTemplate>
-            <DockPanel Margin="0,0,8,4">
-              <Button DockPanel.Dock="Right" Style="{StaticResource SmallButton}" Content="Eemalda" Tag="{Binding}"
-                      AutomationProperties.Name="{Binding StringFormat=Eemalda {0}}" Click="OnRemoveWord" />
-              <TextBlock Text="{Binding}" VerticalAlignment="Center" />
+  <Grid>
+    <Grid.RowDefinitions>
+      <RowDefinition />
+      <RowDefinition Height="Auto" />
+    </Grid.RowDefinitions>
+    <!-- Scrolls on small screens, so that the buttons below always stay in sight. -->
+    <ScrollViewer VerticalScrollBarVisibility="Auto" Focusable="False">
+      <StackPanel Margin="14,14,14,2">
+        <Border Style="{StaticResource Card}">
+          <StackPanel>
+            <TextBlock Style="{StaticResource Heading}" Text="Kiirklahv" />
+            <DockPanel>
+              <Button DockPanel.Dock="Right" Style="{StaticResource BaseButton}" Margin="8,0,0,0" Content="Eemalda" Click="OnClearShortcut" />
+              <Button DockPanel.Dock="Right" Style="{StaticResource BaseButton}" Margin="8,0,0,0" Content="Vaikimisi" Click="OnDefaultShortcut" />
+              <TextBox x:Name="ShortcutBox" AutomationProperties.AutomationId="Shortcut" AutomationProperties.Name="Kiirklahv"
+                       IsReadOnly="True" PreviewKeyDown="OnShortcutKeyDown"
+                       GotKeyboardFocus="OnShortcutFocused" LostKeyboardFocus="OnShortcutBlurred" />
             </DockPanel>
-          </DataTemplate>
-        </ItemsControl.ItemTemplate>
-      </ItemsControl>
-      <TextBlock x:Name="EmptyDictionary" Style="{StaticResource Caption}" Margin="0,6,0,0"
-                 Text="Sõnastik on tühi. Sõna saab lisada ka soovituse juures." />
-    </StackPanel>
+            <TextBlock x:Name="ShortcutNote" AutomationProperties.AutomationId="ShortcutNote" Style="{StaticResource Caption}" Margin="0,6,0,0" />
 
-    <Border BorderBrush="{StaticResource Line}" BorderThickness="0,1,0,0" Padding="20,12">
+          </StackPanel>
+        </Border>
+
+        <Border Style="{StaticResource Card}">
+          <StackPanel>
+            <CheckBox x:Name="AutostartToggle" AutomationProperties.AutomationId="Autostart" Content="Käivita koos Windowsiga"
+                      FontWeight="SemiBold" />
+            <TextBlock Style="{StaticResource Caption}" Margin="27,3,0,14"
+                       Text="Rakendus ootab pärast sisselogimist kella kõrval ega ava akent." />
+            <CheckBox x:Name="CorrectionsToggle" AutomationProperties.AutomationId="Corrections" Content="Luba teksti parandamine"
+                      FontWeight="SemiBold" />
+            <TextBlock Style="{StaticResource Caption}" Margin="27,3,0,14"
+                       Text="Kui küsid parandusi, saadetakse valitud tekst Tartu Ülikooli teenusele api.tartunlp.ai. Kui midagi pole valitud, saadetakse kogu välja tekst. Ilma loata parandada ei saa." />
+            <CheckBox x:Name="GoogleDocsToggle" AutomationProperties.AutomationId="GoogleDocs" Content="Luba kasutamine Google Docsis"
+                      FontWeight="SemiBold" />
+            <TextBlock Style="{StaticResource Caption}" Margin="27,3,0,0"
+                       Text="Valitud tekst loetakse ja parandus pannakse teksti lõikelaua kaudu ning varasem sisu taastatakse. Loetud tekst võib jääda Windowsi lõikelaua ajalukku." />
+
+          </StackPanel>
+        </Border>
+
+        <Border Style="{StaticResource Card}">
+          <StackPanel>
+            <TextBlock Style="{StaticResource Heading}" Text="Isiklik sõnastik" />
+            <TextBlock Style="{StaticResource Caption}" Margin="0,0,0,8"
+                       Text="Neid sõnu ei märgita kirjaveaks. Sõnastik on ainult selles arvutis." />
+            <DockPanel>
+              <Button DockPanel.Dock="Right" Style="{StaticResource BaseButton}" Margin="8,0,0,0" Content="Lisa"
+                      AutomationProperties.AutomationId="AddDictionaryWord" Click="OnAddWord" />
+              <TextBox x:Name="WordBox" AutomationProperties.AutomationId="DictionaryWord" AutomationProperties.Name="Uus sõna"
+                       MaxLength="60" PreviewKeyDown="OnWordKeyDown" />
+            </DockPanel>
+            <ItemsControl x:Name="WordList" AutomationProperties.AutomationId="Dictionary" AutomationProperties.Name="Isiklik sõnastik"
+                          Margin="0,8,0,0">
+              <ItemsControl.Template>
+                <ControlTemplate TargetType="ItemsControl">
+                  <ScrollViewer MaxHeight="90" VerticalScrollBarVisibility="Auto" Focusable="False">
+                    <ItemsPresenter />
+                  </ScrollViewer>
+                </ControlTemplate>
+              </ItemsControl.Template>
+              <ItemsControl.ItemTemplate>
+                <DataTemplate>
+                  <DockPanel Margin="0,0,8,4">
+                    <Button DockPanel.Dock="Right" Style="{StaticResource SmallButton}" Content="Eemalda" Tag="{Binding}"
+                            AutomationProperties.Name="{Binding StringFormat=Eemalda {0}}" Click="OnRemoveWord" />
+                    <TextBlock Text="{Binding}" VerticalAlignment="Center" />
+                  </DockPanel>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+            <TextBlock x:Name="EmptyDictionary" Style="{StaticResource Caption}" Margin="0,6,0,0"
+                       Text="Sõnastik on tühi. Sõna saab lisada ka soovituse juures." />
+          </StackPanel>
+        </Border>
+      </StackPanel>
+    </ScrollViewer>
+
+    <Border Grid.Row="1" Background="{StaticResource Surface}" Padding="14,11">
       <DockPanel>
         <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
           <Button Style="{StaticResource BaseButton}" IsCancel="True" Content="Loobu" Click="OnCancel" />
@@ -89,5 +150,5 @@
                    Foreground="{StaticResource Failure}" VerticalAlignment="Center" Margin="0,0,12,0" />
       </DockPanel>
     </Border>
-  </StackPanel>
+  </Grid>
 </Window>

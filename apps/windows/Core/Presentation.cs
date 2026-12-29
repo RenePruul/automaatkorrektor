@@ -74,12 +74,8 @@ public sealed record Presentation(string Title, string Detail, Tone Tone)
             (CheckState.Corrected { Result.Suggestions.Count: var total }, var visible) => ForSuggestions(visible ?? total),
             (CheckState.CorrectionFailed { Failure: var failure }, _) => ForCorrectionFailure(failure),
             _ => new(
-                "Automaatkorrektor on valmis",
-                """
-                1. Klõpsa tekstiväljal või vali osa tekstist.
-                2. Vajuta kiirklahvi või „Paranda tekst“.
-                3. Paranda soovitused ükshaaval või kõik korraga.
-                """,
+                "Valmis", // The window shows how to begin instead.
+                string.Empty,
                 Tone.Success
             ),
         };
