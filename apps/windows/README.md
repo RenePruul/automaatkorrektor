@@ -22,7 +22,7 @@ Paigaldusfail ei ole veel digitaalselt allkirjastatud, seega võib Windows enne 
 
 Seadetes saab valida, et Automaatkorrektor käivitub koos Windowsiga.
 
-Parandusi pakub Tartu Ülikooli avalik [TartuNLP korrektor](https://api.tartunlp.ai/grammar/docs).
+Parandusi pakub Tartu Ülikooli avalik [TartuNLP korrektor](https://github.com/TartuNLP/grammar-api).
 Valitud tekst või, kui midagi pole valitud, kogu välja tekst saadetakse sinna interneti kaudu ainult siis, kui oled
 selleks loa andnud ja vajutad kiirklahvi või nuppu. Esimesel korral küsib rakendus luba ise.
 Enne saatmist kontrollib rakendus sinu arvutis, kas tekst on eesti keeles. Muus keeles tekst
