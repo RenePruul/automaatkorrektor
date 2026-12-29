@@ -18,9 +18,8 @@ dotnet publish "$root\App" -c Release -r win-x64 --self-contained -o $files -nol
     "-p:Version=$Version" -p:DebugType=none -p:SatelliteResourceLanguages=en
 if ($LASTEXITCODE) { throw 'dotnet publish failed' }
 
-New-Item "$files\Licenses" -ItemType Directory | Out-Null
+# The project brings its own licences; those of .NET belong only to this package.
 $dotnet = Split-Path (Get-Command dotnet).Source
-Copy-Item "$root\..\..\LICENSE" "$files\Licenses\Automaatkorrektor.txt"
 Copy-Item "$dotnet\LICENSE.txt" "$files\Licenses\dotnet.txt"
 Copy-Item "$dotnet\ThirdPartyNotices.txt" "$files\Licenses\dotnet-third-party.txt"
 

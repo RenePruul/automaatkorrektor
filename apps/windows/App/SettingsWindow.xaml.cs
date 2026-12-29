@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Windows;
 using System.Windows.Input;
 using Automaatkorrektor.Core;
@@ -9,13 +10,15 @@ public partial class SettingsWindow : Window
     private readonly SettingsStore _settings;
     private readonly GlobalHotkey _hotkey;
     private readonly Autostart _autostart;
+    private readonly ErrorLog _log;
     private Shortcut? _shortcut;
 
-    internal SettingsWindow(SettingsStore settings, GlobalHotkey hotkey, Autostart autostart)
+    internal SettingsWindow(SettingsStore settings, GlobalHotkey hotkey, Autostart autostart, ErrorLog log)
     {
         _settings = settings;
         _hotkey = hotkey;
         _autostart = autostart;
+        _log = log;
         InitializeComponent();
 
         var current = settings.Current;
@@ -30,6 +33,7 @@ public partial class SettingsWindow : Window
         GoogleDocsToggle.IsChecked = current.CopyFromGoogleDocs;
         _loadedWords = _words = current.Dictionary;
         RefreshWords();
+        VersionLabel.Text = $"Automaatkorrektor {ProductInfo.Version}";
     }
 
     private PersonalDictionary _words = PersonalDictionary.Empty;
@@ -171,6 +175,24 @@ public partial class SettingsWindow : Window
         }
     }
 
+    private void OnLicenses(object sender, RoutedEventArgs e) =>
+        ShowInExplorer($"\"{Path.Combine(AppContext.BaseDirectory, "Licenses")}\"");
+
+    private void OnErrorLog(object sender, RoutedEventArgs e)
+    {
+        if (File.Exists(_log.Path))
+        {
+            ShowInExplorer($"/select,\"{_log.Path}\""); // The file can be attached to a message from there.
+        }
+        else
+        {
+            AboutNote.Text = "Vigu ei ole salvestatud.";
+            AboutNote.Visibility = Visibility.Visible;
+        }
+    }
+
+    private static void ShowInExplorer(string arguments) => Process.Start("explorer.exe", arguments)?.Dispose();
+
     private void OnCancel(object sender, RoutedEventArgs e) => Close();
 
     private bool TrySaveAutostart()
@@ -188,6 +210,7 @@ public partial class SettingsWindow : Window
         catch (Exception error)
             when (error is IOException or UnauthorizedAccessException or System.Security.SecurityException)
         {
+            _log.Write(error);
             SaveError.Text = "Koos Windowsiga käivitamist ei saanud muuta.";
             return false;
         }
@@ -202,6 +225,7 @@ public partial class SettingsWindow : Window
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
+            _log.Write(error);
             SaveError.Text = "Seadeid ei saanud salvestada.";
             return false;
         }

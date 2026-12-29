@@ -82,7 +82,7 @@ internal sealed class SelectionReplacer(
                 catch (Exception error) when (error is not SelectionException)
                 {
                     // UI Automation fails in many ways when the page changes; nothing has been pasted then.
-                    throw new SelectionException(SelectionProblem.Unavailable);
+                    throw new SelectionException(SelectionProblem.Unavailable, error);
                 }
             },
             CancellationToken.None
@@ -214,9 +214,12 @@ internal sealed class SelectionReplacer(
                         done++;
                     }
                 }
-                catch (Exception)
+                catch (Exception error)
                 {
-                    throw new SelectionException(done == 0 ? SelectionProblem.CannotUndo : SelectionProblem.PartlyUndone);
+                    throw new SelectionException(
+                        done == 0 ? SelectionProblem.CannotUndo : SelectionProblem.PartlyUndone,
+                        error
+                    );
                 }
             }
         );
@@ -295,7 +298,7 @@ internal sealed class SelectionReplacer(
         }
         catch (Exception error) when (error is ElementNotAvailableException or InvalidOperationException)
         {
-            throw new SelectionException(SelectionProblem.Unavailable);
+            throw new SelectionException(SelectionProblem.Unavailable, error);
         }
 
         var before = FieldText.ReadAll(element);

@@ -33,7 +33,8 @@ public enum SelectionProblem
     Unavailable,
 }
 
-public sealed class SelectionException(SelectionProblem problem) : Exception(problem.ToString())
+public sealed class SelectionException(SelectionProblem problem, Exception? cause = null)
+    : Exception(problem.ToString(), cause)
 {
     public SelectionProblem Problem { get; } = problem;
 }
@@ -140,7 +141,7 @@ public sealed class SelectedTextReader(Func<IFocusedElement?> focusedElement, Ti
         }
         catch (Exception error) when (error is not (SelectionException or OperationCanceledException))
         {
-            throw new SelectionException(SelectionProblem.Unavailable);
+            throw new SelectionException(SelectionProblem.Unavailable, error);
         }
     }
 

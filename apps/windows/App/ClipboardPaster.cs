@@ -85,11 +85,11 @@ internal sealed class ClipboardPaster : IDisposable
         }
         catch (Exception error) when (done > 0 && error is not OperationCanceledException)
         {
-            throw new SelectionException(SelectionProblem.PartlyChanged);
+            throw new SelectionException(SelectionProblem.PartlyChanged, error);
         }
         catch (Exception error) when (error is not SelectionException)
         {
-            throw new SelectionException(SelectionProblem.Unavailable);
+            throw new SelectionException(SelectionProblem.Unavailable, error);
         }
         finally
         {

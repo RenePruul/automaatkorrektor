@@ -136,6 +136,25 @@
                        Text="Sõnastik on tühi. Sõna saab lisada ka soovituse juures." />
           </StackPanel>
         </Border>
+
+        <Border Style="{StaticResource Card}">
+          <StackPanel>
+            <TextBlock Style="{StaticResource Heading}" Text="Teave" />
+            <TextBlock x:Name="VersionLabel" AutomationProperties.AutomationId="Version" />
+            <TextBlock Style="{StaticResource Caption}" Margin="0,6,0,0"
+                       Text="Tekst saadetakse teenusele ainult siis, kui oled selleks loa andnud ja küsid parandusi. Sinu seaded ja sõnastik jäävad ainult sinu arvutisse." />
+            <TextBlock Style="{StaticResource Caption}" Margin="0,6,0,10"
+                       Text="Vealogis on ainult tehnilised andmed, mitte sinu tekst. Seda ei saadeta kuhugi." />
+            <StackPanel Orientation="Horizontal">
+              <Button Style="{StaticResource BaseButton}" AutomationProperties.AutomationId="ErrorLog" Content="Näita vealogi"
+                      Click="OnErrorLog" />
+              <Button Style="{StaticResource BaseButton}" AutomationProperties.AutomationId="Licenses" Margin="8,0,0,0"
+                      Content="Litsentsid" Click="OnLicenses" />
+            </StackPanel>
+            <TextBlock x:Name="AboutNote" AutomationProperties.AutomationId="AboutNote" Style="{StaticResource Caption}"
+                       Margin="0,8,0,0" Visibility="Collapsed" />
+          </StackPanel>
+        </Border>
       </StackPanel>
     </ScrollViewer>
 

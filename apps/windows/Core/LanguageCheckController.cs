@@ -31,19 +31,21 @@ public abstract record CheckState
     public sealed record CorrectionFailed(ServiceFailure Failure) : CheckState;
 }
 
+/// <summary>A suggestion that is still shown, with its number in the correction result.</summary>
+public sealed record ShownSuggestion(int Index, Suggestion Suggestion);
+
 /// <summary>
 /// Corrects the selected text on request and exposes the state shown to the user. Only the newest request
 /// may publish a result. Call it from one thread.
 /// </summary>
-/// <summary>A suggestion that is still shown, with its number in the correction result.</summary>
-public sealed record ShownSuggestion(int Index, Suggestion Suggestion);
-
+/// <param name="report">Receives every failure, also those that the user can solve.</param>
 public sealed class LanguageCheckController(
     SettingsStore settings,
     ISelectionReader reader,
     ILanguageDetector detector,
     ICorrector corrector,
-    ITextReplacer replacer
+    ITextReplacer replacer,
+    Action<Exception>? report = null
 ) : INotifyPropertyChanged
 {
     private readonly HashSet<int> _dismissed = [];
@@ -199,6 +201,7 @@ public sealed class LanguageCheckController(
                         || (canReturn && error.Problem != SelectionProblem.PartlyChanged)
                     )
                 {
+                    report?.Invoke(error);
                     _undo = cancellation.IsCancellationRequested ? null : previous;
                     return new CheckState.Corrected(shown, applied, error.Problem, isWholeField);
                 }
@@ -322,10 +325,12 @@ public sealed class LanguageCheckController(
         }
         catch (SelectionException error)
         {
+            report?.Invoke(error);
             result = new CheckState.Blocked(error.Problem);
         }
         catch (ServiceException error)
         {
+            report?.Invoke(error);
             result = new CheckState.CorrectionFailed(error.Failure);
         }
         catch (OperationCanceledException)
@@ -413,6 +418,7 @@ public sealed class LanguageCheckController(
         }
         catch (Exception error) when (error is not OperationCanceledException)
         {
+            report?.Invoke(error);
             return false;
         }
     }

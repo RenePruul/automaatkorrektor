@@ -31,7 +31,7 @@ internal sealed record TextUndo(
             }
             catch (Exception error) when (error is not SelectionException)
             {
-                throw new SelectionException(SelectionProblem.CannotUndo);
+                throw new SelectionException(SelectionProblem.CannotUndo, error);
             }
         });
 
