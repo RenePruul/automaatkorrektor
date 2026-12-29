@@ -7,7 +7,8 @@ namespace Automaatkorrektor.App;
 
 /// <summary>One part of a replacement: optionally select something, then type over it.</summary>
 /// <param name="Select">Selects the text to replace; null keeps the current selection.</param>
-internal sealed record PasteStep(Action? Select, string Text);
+/// <param name="Check">Waits for the change and throws when it was not made as it should.</param>
+internal sealed record PasteStep(Action? Select, string Text, Action? Check = null);
 
 /// <summary>
 /// Types text into the active window by pasting it, and then restores the clipboard. The text is
@@ -37,7 +38,7 @@ internal sealed class ClipboardPaster : IDisposable
     public IntPtr Handle => _window.Handle;
 
     /// <summary>Runs the steps in order while <paramref name="target"/> stays the active window.</summary>
-    /// <exception cref="SelectionException">FocusChanged or Unavailable before any change, PartlyChanged after.</exception>
+    /// <exception cref="SelectionException">FocusChanged, CannotReplace or Unavailable before any change, PartlyChanged after.</exception>
     public void Paste(IntPtr target, IReadOnlyList<PasteStep> steps)
     {
         WaitForModifierRelease();
@@ -74,6 +75,7 @@ internal sealed class ClipboardPaster : IDisposable
                     Thread.Sleep(60); // The window inserts the text after reading it.
                 }
 
+                step.Check?.Invoke();
                 done++;
             }
         }

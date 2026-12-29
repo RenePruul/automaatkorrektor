@@ -194,7 +194,10 @@ public sealed class LanguageCheckController(
                             )
                     );
                 }
-                catch (SelectionException error) when (canReturn && error.Problem != SelectionProblem.PartlyChanged)
+                catch (SelectionException error)
+                    when (error.Problem == SelectionProblem.CannotReplace // The user is told to copy the corrected text.
+                        || (canReturn && error.Problem != SelectionProblem.PartlyChanged)
+                    )
                 {
                     _undo = cancellation.IsCancellationRequested ? null : previous;
                     return new CheckState.Corrected(shown, applied, error.Problem, isWholeField);
