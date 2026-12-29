@@ -20,6 +20,7 @@ public partial class App : Application
     private Mutex? _singleInstance;
     private EventWaitHandle _quitSignal = null!;
     private SettingsStore _settings = null!;
+    private ErrorLog _log = null!;
     private TartuNlpCorrector _corrector = null!;
     private ClipboardPaster _paster = null!;
     private LanguageCheckController _controller = null!;
@@ -78,6 +79,9 @@ public partial class App : Application
                 Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
                 "Automaatkorrektor"
             );
+        _log = new ErrorLog(Path.Combine(directory, "errors.log"), ProductInfo.Version);
+        AppDomain.CurrentDomain.UnhandledException += (_, e) => _log.Write((Exception)e.ExceptionObject);
+        TaskScheduler.UnobservedTaskException += (_, e) => _log.Write(e.Exception);
         _settings = new SettingsStore(Path.Combine(directory, "settings.json"));
         _corrector = new TartuNlpCorrector();
         _foreground = new ForegroundTracker();
@@ -95,7 +99,8 @@ public partial class App : Application
             selection,
             new LanguageDetector(),
             _corrector,
-            new SelectionReplacer(selection, _paster, BrowserAwareReader.IsGoogleDocsFocusedAsync)
+            new SelectionReplacer(selection, _paster, BrowserAwareReader.IsGoogleDocsFocusedAsync),
+            _log.Write
         );
 
         _hotkey = new GlobalHotkey();
@@ -106,7 +111,7 @@ public partial class App : Application
         // Before the flyout, so that its key hint already knows whether Esc works.
         _controller.PropertyChanged += (_, _) => OnResultChanged();
 
-        _flyout = new FlyoutWindow(_controller, KeyHint);
+        _flyout = new FlyoutWindow(_controller, KeyHint, _log);
         _flyout.CheckRequested += OnCheckFromFlyout;
         _flyout.ApplyRequested += OnApplyFromFlyout;
         _flyout.ApplySuggestionRequested += OnApplySuggestion;
@@ -285,7 +290,7 @@ public partial class App : Application
     {
         if (_settingsWindow is null)
         {
-            _settingsWindow = new SettingsWindow(_settings, _hotkey, _autostart);
+            _settingsWindow = new SettingsWindow(_settings, _hotkey, _autostart, _log);
             _settingsWindow.Closed += (_, _) => _settingsWindow = null;
             _settingsWindow.Show();
         }

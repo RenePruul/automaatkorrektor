@@ -17,6 +17,7 @@
     <Using Remove="System.Drawing" />
     <Using Include="System.IO" />
     <Resource Include="Icon/automaatkorrektor.ico" />
+    <None Include="../../../LICENSE" Link="Licenses/Automaatkorrektor.txt" CopyToOutputDirectory="PreserveNewest" />
     <ProjectReference Include="../Core/Automaatkorrektor.Core.csproj" />
   </ItemGroup>
 </Project>

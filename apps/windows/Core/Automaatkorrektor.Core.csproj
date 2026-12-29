@@ -4,7 +4,7 @@
   </PropertyGroup>
   <ItemGroup>
     <EmbeddedResource Include="Model/language-model.br" LogicalName="Automaatkorrektor.Core.Model.language-model.br" />
-    <None Include="Model/py3langid-LICENSE.txt" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="Model/py3langid-LICENSE.txt" Link="Licenses/keelemudel-py3langid.txt" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>

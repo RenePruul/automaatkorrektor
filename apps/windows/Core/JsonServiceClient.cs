@@ -17,7 +17,8 @@ public enum ServiceFailure
     OtherHttpError,
 }
 
-public sealed class ServiceException(ServiceFailure failure) : Exception(failure.ToString())
+public sealed class ServiceException(ServiceFailure failure, Exception? cause = null)
+    : Exception(failure.ToString(), cause)
 {
     public ServiceFailure Failure { get; } = failure;
 }
@@ -69,7 +70,8 @@ internal sealed class JsonServiceClient(TimeSpan timeout, int maximumResponseByt
                     HttpRequestError.SecureConnectionError => ServiceFailure.InsecureConnection,
                     HttpRequestError.ConfigurationLimitExceeded => ServiceFailure.InvalidResponse,
                     _ => ServiceFailure.Unavailable,
-                }
+                },
+                error
             );
         }
     }
@@ -78,18 +80,20 @@ internal sealed class JsonServiceClient(TimeSpan timeout, int maximumResponseByt
 
     private static void ThrowForStatus(HttpStatusCode status)
     {
-        switch ((int)status)
+        if ((int)status is >= 200 and <= 299)
         {
-            case >= 200 and <= 299:
-                return;
-            case 413:
-                throw new ServiceException(ServiceFailure.SentenceTooLong);
-            case 429:
-                throw new ServiceException(ServiceFailure.RateLimited);
-            case >= 500 and <= 599:
-                throw new ServiceException(ServiceFailure.ServerError);
-            default:
-                throw new ServiceException(ServiceFailure.OtherHttpError);
+            return;
         }
+
+        throw new ServiceException(
+            (int)status switch
+            {
+                413 => ServiceFailure.SentenceTooLong,
+                429 => ServiceFailure.RateLimited,
+                >= 500 and <= 599 => ServiceFailure.ServerError,
+                _ => ServiceFailure.OtherHttpError,
+            },
+            new HttpRequestException(message: null, inner: null, status)
+        );
     }
 }

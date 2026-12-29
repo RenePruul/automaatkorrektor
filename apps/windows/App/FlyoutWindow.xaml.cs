@@ -17,14 +17,16 @@ public partial class FlyoutWindow : Window
     private static readonly TimeSpan ResultDuration = TimeSpan.FromSeconds(8);
     private readonly LanguageCheckController _controller;
     private readonly Func<string> _keyHint;
+    private readonly ErrorLog _log;
     private readonly DispatcherTimer _hideTimer = new() { Interval = ResultDuration };
 
     /// <param name="keyHint">Names the keys that work while suggestions are shown.</param>
-    public FlyoutWindow(LanguageCheckController controller, Func<string> keyHint)
+    public FlyoutWindow(LanguageCheckController controller, Func<string> keyHint, ErrorLog log)
     {
         InitializeComponent();
         _controller = controller;
         _keyHint = keyHint;
+        _log = log;
         _controller.PropertyChanged += (_, _) => Refresh();
         _hideTimer.Tick += (_, _) => Dismiss();
         MouseEnter += (_, _) => _hideTimer.Stop();
@@ -190,6 +192,7 @@ public partial class FlyoutWindow : Window
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
+            _log.Write(error);
             StatusDetail.Text = "Sõna ei saanud sõnastikku salvestada.";
         }
     }
@@ -210,6 +213,7 @@ public partial class FlyoutWindow : Window
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
+            _log.Write(error);
             StatusDetail.Text = "Luba ei saanud salvestada. Teksti ei saadeta.";
             return;
         }

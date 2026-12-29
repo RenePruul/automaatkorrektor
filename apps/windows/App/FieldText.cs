@@ -343,10 +343,11 @@ internal static class FieldText
                 text = WaitForChange(element, text, settledReads: 1) ?? throw new SelectionException(SelectionProblem.CannotUndo);
             }
         }
-        catch (Exception)
+        catch (Exception error)
         {
             throw new SelectionException(
-                text == after ? SelectionProblem.CannotUndo : SelectionProblem.PartlyUndone
+                text == after ? SelectionProblem.CannotUndo : SelectionProblem.PartlyUndone,
+                error
             );
         }
 

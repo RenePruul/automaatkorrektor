@@ -10,12 +10,13 @@ public sealed class LanguageCheckControllerTests : IDisposable
     private readonly FakeDetector _detector = new();
     private readonly FakeCorrector _corrector = new();
     private readonly FakeReplacer _replacer = new();
+    private readonly List<Exception> _reported = [];
     private readonly LanguageCheckController _controller;
 
     public LanguageCheckControllerTests()
     {
         _settings = _files.Open();
-        _controller = new LanguageCheckController(_settings, _reader, _detector, _corrector, _replacer);
+        _controller = new LanguageCheckController(_settings, _reader, _detector, _corrector, _replacer, _reported.Add);
     }
 
     public void Dispose() => _files.Dispose();
@@ -33,6 +34,17 @@ public sealed class LanguageCheckControllerTests : IDisposable
         );
         Assert.Equal(["Tere"], _detector.Texts);
         Assert.Equal(["Tere"], _corrector.Texts);
+    }
+
+    [Fact]
+    public async Task A_failure_is_reported_with_its_kind()
+    {
+        Allow();
+        await _controller.CheckAsync();
+        Assert.Empty(_reported);
+        _corrector.Failure = ServiceFailure.ServerError;
+        await _controller.CheckAsync();
+        Assert.Equal(ServiceFailure.ServerError, Assert.IsType<ServiceException>(Assert.Single(_reported)).Failure);
     }
 
     [Fact]
