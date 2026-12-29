@@ -4,7 +4,6 @@ namespace Automaatkorrektor.Tests;
 
 public sealed class LanguageCheckControllerTests : IDisposable
 {
-    private static readonly ServiceEndpoint Remote = ServiceEndpoint.Parse("https://keel.example.ee");
     private readonly TemporarySettings _files = new();
     private readonly SettingsStore _settings;
     private readonly FakeReader _reader = new();
@@ -52,29 +51,12 @@ public sealed class LanguageCheckControllerTests : IDisposable
     }
 
     [Fact]
-    public async Task Remote_language_service_needs_its_own_consent()
-    {
-        Allow();
-        _settings.Save(_settings.Current with { Endpoint = Remote });
-        await _controller.CheckAsync();
-        Assert.Equal(new CheckState.ConsentRequired(Remote.ConsentOrigin!), _controller.State);
-        Assert.Equal(0, _reader.Reads);
-
-        _controller.GrantConsent();
-        Assert.True(_files.Open().Current.MaySendTo(Remote));
-        await _controller.CheckAsync();
-        Assert.Equal(["Tere"], _detector.Texts);
-        Assert.Equal(["Tere"], _corrector.Texts);
-    }
-
-    [Fact]
     public async Task Consent_revoked_during_the_read_stops_before_sending()
     {
         Allow();
         _reader.OnRead = () => _settings.Save(_settings.Current with { AllowCorrections = false });
         await _controller.CheckAsync();
         Assert.Equal(new CheckState.CorrectionConsentRequired(), _controller.State);
-        Assert.Empty(_detector.Texts);
         Assert.Empty(_corrector.Texts);
     }
 
@@ -86,15 +68,6 @@ public sealed class LanguageCheckControllerTests : IDisposable
         await _controller.CheckAsync();
         Assert.Equal(new CheckState.CorrectionConsentRequired(), _controller.State);
         Assert.Empty(_corrector.Texts);
-    }
-
-    [Fact]
-    public async Task Address_changed_during_the_read_applies_to_the_next_check()
-    {
-        Allow();
-        _reader.OnRead = () => _settings.Save(_settings.Current with { Endpoint = Remote });
-        await _controller.CheckAsync();
-        Assert.Equal([ServiceEndpoint.Default], _detector.Endpoints);
     }
 
     [Fact]
@@ -124,10 +97,10 @@ public sealed class LanguageCheckControllerTests : IDisposable
     }
 
     [Fact]
-    public async Task Corrections_work_without_the_language_service()
+    public async Task Corrections_work_when_language_detection_fails()
     {
         Allow();
-        _detector.Failure = DetectionFailure.Unavailable;
+        _detector.OnDetect = () => throw new InvalidDataException();
         await _controller.CheckAsync();
         Assert.Equal(new CheckState.Corrected(FakeCorrector.Result), _controller.State);
     }
@@ -146,14 +119,11 @@ public sealed class LanguageCheckControllerTests : IDisposable
         Assert.Empty(_corrector.Texts);
     }
 
-    [Theory]
-    [InlineData(null)]
-    [InlineData(DetectionFailure.Timeout)]
-    public async Task Dismissing_during_detection_sends_nothing_to_the_corrector(DetectionFailure? failure)
+    [Fact]
+    public async Task Dismissing_during_detection_sends_nothing_to_the_corrector()
     {
         Allow();
         _detector.OnDetect = () => _controller.Dismiss();
-        _detector.Failure = failure;
         await _controller.CheckAsync();
         Assert.Equal(new CheckState.Ready(), _controller.State);
         Assert.Empty(_corrector.Texts);
@@ -194,9 +164,9 @@ public sealed class LanguageCheckControllerTests : IDisposable
         Assert.Equal(new CheckState.Blocked(SelectionProblem.TooLong), _controller.State);
 
         _reader.OnRead = null;
-        _corrector.Failure = DetectionFailure.Timeout;
+        _corrector.Failure = ServiceFailure.Timeout;
         await _controller.CheckAsync();
-        Assert.Equal(new CheckState.CorrectionFailed(DetectionFailure.Timeout), _controller.State);
+        Assert.Equal(new CheckState.CorrectionFailed(ServiceFailure.Timeout), _controller.State);
     }
 
     [Fact]
@@ -204,7 +174,6 @@ public sealed class LanguageCheckControllerTests : IDisposable
     {
         CheckState[] states =
         [
-            new CheckState.ConsentRequired(Remote.ConsentOrigin!),
             new CheckState.Ready(),
             new CheckState.Checking(),
             new CheckState.OtherLanguage(),
@@ -215,10 +184,9 @@ public sealed class LanguageCheckControllerTests : IDisposable
             new CheckState.Applying(),
             new CheckState.Applied(2),
             .. Enum.GetValues<SelectionProblem>().Select(p => new CheckState.Blocked(p)),
-            .. Enum.GetValues<DetectionFailure>().Select(f => new CheckState.CorrectionFailed(f)),
+            .. Enum.GetValues<ServiceFailure>().Select(f => new CheckState.CorrectionFailed(f)),
         ];
         Assert.All(states, state => Assert.NotEmpty(Presentation.For(state).Title));
-        Assert.Contains("https://keel.example.ee", Presentation.For(states[0]).Detail);
     }
 
     private static readonly CorrectionResult Three = new(
@@ -349,19 +317,14 @@ public sealed class LanguageCheckControllerTests : IDisposable
     private sealed class FakeDetector : ILanguageDetector
     {
         public List<string> Texts { get; } = [];
-        public List<ServiceEndpoint> Endpoints { get; } = [];
         public Action? OnDetect { get; set; }
-        public DetectionFailure? Failure { get; set; }
         public LanguageVerdict Verdict { get; set; } = LanguageVerdict.Estonian;
 
-        public Task<LanguageVerdict> DetectAsync(string text, ServiceEndpoint endpoint, CancellationToken cancellation)
+        public Task<LanguageVerdict> DetectAsync(string text, CancellationToken cancellation)
         {
             Texts.Add(text);
-            Endpoints.Add(endpoint);
             OnDetect?.Invoke();
-            return Failure is { } failure
-                ? throw new DetectionException(failure)
-                : Task.FromResult(Verdict);
+            return Task.FromResult(Verdict);
         }
     }
 
@@ -369,14 +332,14 @@ public sealed class LanguageCheckControllerTests : IDisposable
     {
         public static readonly CorrectionResult Result = new([new Suggestion("a", "b", "c")], "b");
         public List<string> Texts { get; } = [];
-        public DetectionFailure? Failure { get; set; }
+        public ServiceFailure? Failure { get; set; }
         public TaskCompletionSource<CorrectionResult>? Pending { get; set; }
 
         public Task<CorrectionResult> CorrectAsync(string text, CancellationToken cancellation)
         {
             Texts.Add(text);
             return Failure is { } failure
-                ? throw new DetectionException(failure)
+                ? throw new ServiceException(failure)
                 : Pending?.Task ?? Task.FromResult(Next ?? Result);
         }
 

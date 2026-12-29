@@ -12,7 +12,6 @@ public partial class App : Application
 
     private Mutex? _singleInstance;
     private SettingsStore _settings = null!;
-    private LanguageApiClient _api = null!;
     private TartuNlpCorrector _corrector = null!;
     private ClipboardPaster _paster = null!;
     private LanguageCheckController _controller = null!;
@@ -47,7 +46,6 @@ public partial class App : Application
                 "Automaatkorrektor"
             );
         _settings = new SettingsStore(Path.Combine(directory, "settings.json"));
-        _api = new LanguageApiClient();
         _corrector = new TartuNlpCorrector();
         _foreground = new ForegroundTracker();
         var helperWindow = () => new WindowInteropHelper(_flyout).Handle;
@@ -62,7 +60,7 @@ public partial class App : Application
         _controller = new LanguageCheckController(
             _settings,
             selection,
-            _api,
+            new LanguageDetector(),
             _corrector,
             new SelectionReplacer(selection, _paster, BrowserAwareReader.IsGoogleDocsFocusedAsync)
         );
@@ -99,7 +97,6 @@ public partial class App : Application
             _tray.Dispose();
             _foreground.Dispose();
             _hotkey.Dispose();
-            _api.Dispose();
             _corrector.Dispose();
             _paster.Dispose();
             _singleInstance.Dispose();

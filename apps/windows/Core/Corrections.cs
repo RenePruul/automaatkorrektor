@@ -105,11 +105,7 @@ public sealed partial class TartuNlpCorrector(
     private const int MaximumResponseBytes = 4 * 1024 * 1024;
     private const int ParallelRequests = 4;
 
-    private readonly JsonServiceClient _client = new(
-        useProxy: true,
-        timeout ?? TimeSpan.FromSeconds(60),
-        MaximumResponseBytes
-    );
+    private readonly JsonServiceClient _client = new(timeout ?? TimeSpan.FromSeconds(60), MaximumResponseBytes);
 
     public async Task<CorrectionResult> CorrectAsync(string text, CancellationToken cancellation)
     {
@@ -130,7 +126,7 @@ public sealed partial class TartuNlpCorrector(
             .ToList();
         if (fragments.Count > MaximumFragments)
         {
-            throw new DetectionException(DetectionFailure.TooManyLines);
+            throw new ServiceException(ServiceFailure.TooManyLines);
         }
 
         using var gate = new SemaphoreSlim(ParallelRequests);
@@ -201,7 +197,7 @@ public sealed partial class TartuNlpCorrector(
             // Reported below.
         }
 
-        throw new DetectionException(DetectionFailure.InvalidResponse);
+        throw new ServiceException(ServiceFailure.InvalidResponse);
     }
 
     /// <summary>Finds every sentence in the text; only spaces may remain between them.</summary>

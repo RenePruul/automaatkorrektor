@@ -19,6 +19,8 @@ dotnet run --project apps/windows/App
 Parandusi pakub Tartu Ülikooli avalik [TartuNLP korrektor](https://api.tartunlp.ai/grammar/docs).
 Valitud tekst saadetakse sinna interneti kaudu ainult siis, kui oled
 selleks loa andnud ja vajutad kiirklahvi või nuppu. Esimesel korral küsib rakendus luba ise.
+Enne saatmist kontrollib rakendus sinu arvutis, kas tekst on eesti keeles. Muus keeles tekst
+saadetakse ainult siis, kui vajutad **Paranda ikkagi**.
 Rakendus muudab sinu teksti ainult siis, kui vajutad **Paranda tekstis**. Parandatud teksti saab ka kopeerida.
 
 ## Arendamine
@@ -27,6 +29,12 @@ Rakendus muudab sinu teksti ainult siis, kui vajutad **Paranda tekstis**. Parand
 dotnet test apps/windows/Automaatkorrektor.slnx
 ```
 
-- `Core` – reeglid, seaded ja teenuste kliendid, ilma Windowsi liideseta;
+- `Core` – reeglid, seaded, keeletuvastus ja korrektori klient, ilma Windowsi liideseta;
 - `App` – tegumiriba aken, seaded, kiirklahv ja teksti lugemine;
 - `Tests` – `Core`-i testid.
+
+Keeletuvastus kasutab [py3langid 0.4.0](https://pypi.org/project/py3langid/0.4.0/) mudelit
+(BSD-3-litsents) ja annab samad vastused nagu
+[eesti-keele-tuvastaja](https://github.com/RenePruul/eesti-keele-tuvastaja). Fail
+`Core/Model/language-model.br` on tehtud skriptidega `tools/convert_language_model.py` ja
+`tools/compress_language_model.cs`.

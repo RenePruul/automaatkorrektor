@@ -9,12 +9,10 @@ public sealed class SettingsStoreTests : IDisposable
     public void Dispose() => _files.Dispose();
 
     [Fact]
-    public void Missing_file_gives_local_defaults_with_advanced_options_hidden()
+    public void Missing_file_gives_defaults()
     {
         var settings = _files.Open().Current;
         Assert.Equal(AppSettings.Default, settings);
-        Assert.True(settings.Endpoint.IsLocal);
-        Assert.False(settings.ShowAdvanced);
         Assert.False(settings.CopyFromGoogleDocs);
         Assert.False(settings.AllowCorrections);
     }
@@ -22,12 +20,8 @@ public sealed class SettingsStoreTests : IDisposable
     [Fact]
     public void Saved_settings_survive_a_restart()
     {
-        var endpoint = ServiceEndpoint.Parse("https://keel.example.ee:8443");
         var saved = new AppSettings(
-            endpoint,
             null,
-            true,
-            endpoint.ConsentOrigin,
             CopyFromGoogleDocs: true,
             AllowCorrections: true,
             PersonalWords: new PersonalDictionary(["Tamm", "ÕS", "e-kiri"])
@@ -41,12 +35,22 @@ public sealed class SettingsStoreTests : IDisposable
     [InlineData("not json")]
     [InlineData("null")]
     [InlineData("[]")]
-    [InlineData("{\"ShowAdvanced\":\"yes\"}")]
-    [InlineData("{\"ServiceUrl\":\"http://example.com\",\"Shortcut\":\"Ctrl+Alt+E\",\"ConsentedOrigin\":\"x\"}")]
+    [InlineData("{\"AllowCorrections\":\"yes\"}")]
+    [InlineData("{\"Shortcut\":\"Ctrl+Alt+E\"}")]
     public void Damaged_values_fall_back_to_defaults(string contents)
     {
         File.WriteAllText(_files.Path, contents);
         Assert.Equal(AppSettings.Default, _files.Open().Current);
+    }
+
+    [Fact]
+    public void Settings_of_an_older_version_are_kept()
+    {
+        File.WriteAllText(
+            _files.Path,
+            "{\"ServiceUrl\":\"https://keel.example.ee\",\"ShowAdvanced\":true,\"ConsentedOrigin\":\"x\",\"AllowCorrections\":true}"
+        );
+        Assert.Equal(AppSettings.Default with { AllowCorrections = true }, _files.Open().Current);
     }
 
     [Fact]
@@ -64,19 +68,8 @@ public sealed class SettingsStoreTests : IDisposable
     {
         var store = _files.Open();
         Directory.CreateDirectory(_files.Path);
-        Assert.ThrowsAny<Exception>(() => store.Save(AppSettings.Default with { ShowAdvanced = true }));
+        Assert.ThrowsAny<Exception>(() => store.Save(AppSettings.Default with { AllowCorrections = true }));
         Assert.Equal(AppSettings.Default, store.Current);
-    }
-
-    [Fact]
-    public void Consent_covers_only_the_exact_origin()
-    {
-        var consented = ServiceEndpoint.Parse("https://keel.example.ee");
-        var settings = AppSettings.Default with { ConsentedOrigin = consented.ConsentOrigin };
-        Assert.True(settings.MaySendTo(consented));
-        Assert.True(settings.MaySendTo(ServiceEndpoint.Default));
-        Assert.False(settings.MaySendTo(ServiceEndpoint.Parse("https://keel.example.ee:8443")));
-        Assert.False(settings.MaySendTo(ServiceEndpoint.Parse("https://muu.example.ee")));
     }
 }
 

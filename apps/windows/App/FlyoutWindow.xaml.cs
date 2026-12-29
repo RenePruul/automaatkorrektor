@@ -83,9 +83,7 @@ public partial class FlyoutWindow : Window
             _ => ("\uE895", "Accent"),
         };
         StatusIcon.Foreground = (Brush)FindResource(brush);
-        ConsentPanel.Visibility = VisibleWhen(
-            state is CheckState.ConsentRequired or CheckState.CorrectionConsentRequired
-        );
+        ConsentPanel.Visibility = VisibleWhen(state is CheckState.CorrectionConsentRequired);
         CorrectButton.Visibility = VisibleWhen(state is CheckState.OtherLanguage);
         CorrectionPanel.Visibility = VisibleWhen(shown.Count > 0);
         Suggestions.ItemsSource = shown.Select(SuggestionRow.For).ToList();

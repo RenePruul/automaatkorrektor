@@ -7,7 +7,6 @@ public abstract record CheckState
     public sealed record Ready : CheckState;
     public sealed record Checking : CheckState;
     public sealed record Blocked(SelectionProblem Problem) : CheckState;
-    public sealed record ConsentRequired(ServiceOrigin Origin) : CheckState;
     public sealed record CorrectionConsentRequired : CheckState;
 
     /// <summary>The text does not seem Estonian, so it was not sent to the corrector.</summary>
@@ -16,7 +15,7 @@ public abstract record CheckState
     public sealed record Corrected(CorrectionResult Result) : CheckState;
     public sealed record Applying : CheckState;
     public sealed record Applied(int Changes) : CheckState;
-    public sealed record CorrectionFailed(DetectionFailure Failure) : CheckState;
+    public sealed record CorrectionFailed(ServiceFailure Failure) : CheckState;
 }
 
 /// <summary>
@@ -162,7 +161,7 @@ public sealed class LanguageCheckController(
         {
             result = new CheckState.Blocked(error.Problem);
         }
-        catch (DetectionException error)
+        catch (ServiceException error)
         {
             result = new CheckState.CorrectionFailed(error.Failure);
         }
@@ -189,12 +188,7 @@ public sealed class LanguageCheckController(
     /// <summary>Stores the consent that was asked for. The caller then starts a new check.</summary>
     public void GrantConsent()
     {
-        if (State is CheckState.ConsentRequired { Origin: var origin })
-        {
-            settings.Save(settings.Current with { ConsentedOrigin = origin });
-            State = new CheckState.Ready();
-        }
-        else if (State is CheckState.CorrectionConsentRequired)
+        if (State is CheckState.CorrectionConsentRequired)
         {
             settings.Save(settings.Current with { AllowCorrections = true });
             State = new CheckState.Ready();
@@ -203,22 +197,17 @@ public sealed class LanguageCheckController(
 
     private async Task<CheckState> RunAsync(CancellationToken cancellation)
     {
-        var endpoint = settings.Current.Endpoint;
-        if (MissingConsent(endpoint) is { } missing)
+        if (!settings.Current.AllowCorrections)
         {
-            return missing;
+            return new CheckState.CorrectionConsentRequired();
         }
 
         var text = await reader.ReadAsync(cancellation);
         cancellation.ThrowIfCancellationRequested();
 
-        // Consent may have been revoked while the text was being read.
-        if (MissingConsent(endpoint) is { } revoked)
-        {
-            return revoked;
-        }
-
-        if (await IsOtherLanguageAsync(text, endpoint, cancellation))
+        var isOtherLanguage = await IsOtherLanguageAsync(text, cancellation);
+        cancellation.ThrowIfCancellationRequested();
+        if (isOtherLanguage)
         {
             _otherLanguageText = text;
             return new CheckState.OtherLanguage();
@@ -228,31 +217,20 @@ public sealed class LanguageCheckController(
         return await CorrectAsync(text, cancellation);
     }
 
-    private CheckState? MissingConsent(ServiceEndpoint endpoint) =>
-        !settings.Current.AllowCorrections ? new CheckState.CorrectionConsentRequired()
-        : !settings.Current.MaySendTo(endpoint) ? new CheckState.ConsentRequired(endpoint.ConsentOrigin!)
-        : null;
-
     /// <summary>Language detection only helps, so corrections work without it as well.</summary>
-    private async Task<bool> IsOtherLanguageAsync(
-        string text,
-        ServiceEndpoint endpoint,
-        CancellationToken cancellation
-    )
+    private async Task<bool> IsOtherLanguageAsync(string text, CancellationToken cancellation)
     {
         try
         {
-            var verdict = await detector.DetectAsync(text, endpoint, cancellation);
-            cancellation.ThrowIfCancellationRequested();
-            return verdict == LanguageVerdict.NotEstonian;
+            return await detector.DetectAsync(text, cancellation) == LanguageVerdict.NotEstonian;
         }
-        catch (DetectionException)
+        catch (Exception error) when (error is not OperationCanceledException)
         {
-            cancellation.ThrowIfCancellationRequested();
             return false;
         }
     }
 
+    /// <summary>Consent may have been revoked while the text was being read.</summary>
     private async Task<CheckState> CorrectAsync(string text, CancellationToken cancellation) =>
         settings.Current.AllowCorrections
             ? new CheckState.Corrected(await corrector.CorrectAsync(text, cancellation))

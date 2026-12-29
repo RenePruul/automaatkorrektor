@@ -24,16 +24,10 @@ public partial class SettingsWindow : Window
             ShortcutNote.Text = "Teine rakendus kasutab seda kiirklahvi. Vali muu.";
         }
 
-        var isDefaultService = current.Endpoint == ServiceEndpoint.Default;
-        AddressBox.Text = isDefaultService ? string.Empty : current.Endpoint.BaseUrl;
-        LocalService.IsChecked = isDefaultService;
-        CustomService.IsChecked = !isDefaultService;
         CorrectionsToggle.IsChecked = current.AllowCorrections;
         GoogleDocsToggle.IsChecked = current.CopyFromGoogleDocs;
-        AdvancedToggle.IsChecked = current.ShowAdvanced;
         _loadedWords = _words = current.Dictionary;
         RefreshWords();
-        RefreshService();
     }
 
     private PersonalDictionary _words = PersonalDictionary.Empty;
@@ -156,69 +150,8 @@ public partial class SettingsWindow : Window
 
     private void OnClearShortcut(object sender, RoutedEventArgs e) => SetShortcut(null);
 
-    private void OnServiceChanged(object sender, RoutedEventArgs e) => RefreshService();
-
-    private ServiceEndpoint? SelectedEndpoint()
-    {
-        if (CustomService.IsChecked != true)
-        {
-            return ServiceEndpoint.Default;
-        }
-
-        return ServiceEndpoint.TryParse(AddressBox.Text.Trim(), out var endpoint) ? endpoint : null;
-    }
-
-    private void RefreshService()
-    {
-        if (!IsInitialized)
-        {
-            return;
-        }
-
-        SaveError.Text = string.Empty;
-        var showAdvanced = AdvancedToggle.IsChecked == true;
-        var endpoint = SelectedEndpoint();
-        AdvancedPanel.Visibility = showAdvanced ? Visibility.Visible : Visibility.Collapsed;
-
-        // Where text goes must stay visible even when advanced options are hidden.
-        ServiceSummary.Visibility = showAdvanced ? Visibility.Collapsed : Visibility.Visible;
-        ServiceSummary.Text = endpoint switch
-        {
-            null => "Keeleteenus: aadress on poolik",
-            { IsLocal: true } => "Keeleteenus: see arvuti",
-            _ => $"Keeleteenus: {endpoint.BaseUrl}",
-        };
-
-        AddressBox.IsEnabled = CustomService.IsChecked == true;
-        AddressNote.Visibility = AddressBox.IsEnabled ? Visibility.Visible : Visibility.Collapsed;
-        AddressNote.Text = endpoint switch
-        {
-            null => "Sisesta aadress kujul https://keel.example.ee. Ilma HTTPS-ita sobib ainult see arvuti.",
-            { IsLocal: true } => "Tekst jääb sellesse arvutisse.",
-            _ when _settings.Current.MaySendTo(endpoint) => "Oled lubanud sellele teenusele teksti saata.",
-            _ => "Enne esimest saatmist küsitakse sinu luba.",
-        };
-        RevokeButton.Visibility = _settings.Current.ConsentedOrigin is null ? Visibility.Collapsed : Visibility.Visible;
-    }
-
-    private void OnRevokeConsent(object sender, RoutedEventArgs e)
-    {
-        if (TrySave(_settings.Current with { ConsentedOrigin = null }))
-        {
-            RefreshService();
-        }
-    }
-
     private void OnSave(object sender, RoutedEventArgs e)
     {
-        if (SelectedEndpoint() is not { } endpoint)
-        {
-            AdvancedToggle.IsChecked = true;
-            SaveError.Text = "Keeleteenuse aadress ei sobi.";
-            AddressBox.Focus();
-            return;
-        }
-
         var previous = _hotkey.Shortcut;
         if (!_hotkey.TrySet(_shortcut) && _shortcut != _settings.Current.Shortcut)
         {
@@ -228,9 +161,7 @@ public partial class SettingsWindow : Window
 
         var updated = _settings.Current with
         {
-            Endpoint = endpoint,
             Shortcut = _shortcut,
-            ShowAdvanced = AdvancedToggle.IsChecked == true,
             CopyFromGoogleDocs = GoogleDocsToggle.IsChecked == true,
             AllowCorrections = CorrectionsToggle.IsChecked == true,
             PersonalWords = _settings.Current.Dictionary.WithChanges(_loadedWords, _words),

@@ -184,8 +184,8 @@ public class TartuNlpCorrectorTests
     {
         var list = string.Join("\n", Enumerable.Repeat("rida", TartuNlpCorrector.MaximumFragments + 1));
         using var server = new LoopbackServer(200, Response(Sentence(list, "rida", Change(list, "rida", 0, list.Length, 0, 4))));
-        var error = await Assert.ThrowsAsync<DetectionException>(() => Correct(server, list));
-        Assert.Equal(DetectionFailure.TooManyLines, error.Failure);
+        var error = await Assert.ThrowsAsync<ServiceException>(() => Correct(server, list));
+        Assert.Equal(ServiceFailure.TooManyLines, error.Failure);
         Assert.Single(server.Requests);
     }
 
@@ -211,24 +211,69 @@ public class TartuNlpCorrectorTests
     }
 
     [Theory]
-    [InlineData(200, "{}", DetectionFailure.InvalidResponse)]
-    [InlineData(200, "null", DetectionFailure.InvalidResponse)]
-    [InlineData(200, "{\"corrections\":null}", DetectionFailure.InvalidResponse)]
-    [InlineData(200, "{\"corrections\":[null]}", DetectionFailure.InvalidResponse)]
+    [InlineData(200, "{}", ServiceFailure.InvalidResponse)]
+    [InlineData(200, "null", ServiceFailure.InvalidResponse)]
+    [InlineData(200, "{\"corrections\":null}", ServiceFailure.InvalidResponse)]
+    [InlineData(200, "{\"corrections\":[null]}", ServiceFailure.InvalidResponse)]
     [InlineData(
         200,
         "{\"corrections\":[{\"original\":null,\"corrected\":\"a\",\"changes\":[]}]}",
-        DetectionFailure.InvalidResponse
+        ServiceFailure.InvalidResponse
     )]
-    [InlineData(413, "", DetectionFailure.SentenceTooLong)]
-    [InlineData(422, "", DetectionFailure.OtherHttpError)]
-    [InlineData(429, "", DetectionFailure.RateLimited)]
-    [InlineData(502, "", DetectionFailure.ServerError)]
-    public async Task Bad_responses_map_to_failures(int status, string body, DetectionFailure expected)
+    [InlineData(413, "", ServiceFailure.SentenceTooLong)]
+    [InlineData(422, "", ServiceFailure.OtherHttpError)]
+    [InlineData(429, "", ServiceFailure.RateLimited)]
+    [InlineData(502, "", ServiceFailure.ServerError)]
+    public async Task Bad_responses_map_to_failures(int status, string body, ServiceFailure expected)
     {
         using var server = new LoopbackServer(status, body);
-        var error = await Assert.ThrowsAsync<DetectionException>(() => Correct(server, "Tere"));
+        var error = await Assert.ThrowsAsync<ServiceException>(() => Correct(server, "Tere"));
         Assert.Equal(expected, error.Failure);
+    }
+
+    [Fact]
+    public async Task Redirects_are_not_followed()
+    {
+        using var target = new LoopbackServer(200, Response());
+        using var server = new LoopbackServer(307, "", $"Location: {target.Url}/v2\r\n");
+        var error = await Assert.ThrowsAsync<ServiceException>(() => Correct(server, "Tere"));
+        Assert.Equal(ServiceFailure.OtherHttpError, error.Failure);
+        Assert.Empty(target.Requests);
+    }
+
+    [Fact]
+    public async Task Oversized_response_is_invalid()
+    {
+        using var server = new LoopbackServer(200, new string(' ', 4_300_000) + Response());
+        var error = await Assert.ThrowsAsync<ServiceException>(() => Correct(server, "Tere"));
+        Assert.Equal(ServiceFailure.InvalidResponse, error.Failure);
+    }
+
+    [Fact]
+    public async Task Silent_server_times_out_and_cancellation_stays_cancellation()
+    {
+        using var server = new LoopbackServer(status: null, "");
+        using var corrector = new TartuNlpCorrector(server.Url, TimeSpan.FromMilliseconds(200));
+        var error = await Assert.ThrowsAsync<ServiceException>(
+            () => corrector.CorrectAsync("Tere", CancellationToken.None)
+        );
+        Assert.Equal(ServiceFailure.Timeout, error.Failure);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(
+            () => corrector.CorrectAsync("Tere", new CancellationToken(canceled: true))
+        );
+    }
+
+    [Fact]
+    public async Task Stopped_service_is_unavailable()
+    {
+        var server = new LoopbackServer(200, "");
+        var url = server.Url;
+        server.Dispose();
+        using var corrector = new TartuNlpCorrector(url, TimeSpan.FromSeconds(10));
+        var error = await Assert.ThrowsAsync<ServiceException>(
+            () => corrector.CorrectAsync("Tere", CancellationToken.None)
+        );
+        Assert.Equal(ServiceFailure.Unavailable, error.Failure);
     }
 
     [Theory]
